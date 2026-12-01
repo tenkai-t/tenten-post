@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f4ea">
+<meta name="description" content="点字を読んで、手紙を届けよう。小学生向けの街探索ゲーム。">
+<title>てんてん郵便局</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./data.js"></script>
+<script defer src="./game.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">ゲーム画面へ</a>
+<header class="topbar">
+  <div class="top-inner">
+    <button class="brand" data-action="title"><span class="brand-mark" aria-hidden="true">✉</span><span>てんてん郵便局</span></button>
+    <nav aria-label="ゲームのメニュー">
+      <button data-action="book">点字図鑑</button>
+      <button data-action="settings">設定</button>
+    </nav>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+<div id="announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<footer><span>てんてん郵便局</span><button data-action="about">遊び方・点字について</button></footer>
+<noscript>遊ぶにはブラウザのJavaScriptを有効にしてください。</noscript>
+</body>
+</html>
