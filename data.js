@@ -11,7 +11,7 @@ const KANA_POINTS = {
   ま: [1, 3, 5, 6], み: [1, 2, 3, 5, 6], む: [1, 3, 4, 5, 6], め: [1, 2, 3, 4, 5, 6], も: [2, 3, 4, 5, 6],
   や: [3, 4], ゆ: [3, 4, 6], よ: [3, 4, 5],
   ら: [1, 5], り: [1, 2, 5], る: [1, 4, 5], れ: [1, 2, 4, 5], ろ: [2, 4, 5],
-  わ: [3], を: [3, 5], ん: [3, 5, 6]
+  わ: [3], を: [3, 5], ん: [3, 5, 6], っ: [2]
 };
 
 const ROWS = [
@@ -32,7 +32,7 @@ const PLACES = {
 
 // 二マスで表す濁音・半濁音。数字は数符を先頭に置く。
 const EXTRA_KANA = { ぱ: [[6], KANA_POINTS.は], ぶ: [[5], KANA_POINTS.ふ],
-  ば: [[5], KANA_POINTS.は], ぎ: [[5], KANA_POINTS.き], び: [[5], KANA_POINTS.ひ] };
+  ば: [[5], KANA_POINTS.は], ぎ: [[5], KANA_POINTS.き], び: [[5], KANA_POINTS.ひ], ど: [[5], KANA_POINTS.と] };
 const NUMBER_SIGN = [3, 4, 5, 6];
 const NUMBER_POINTS = { 1: [1], 2: [1, 2], 3: [1, 4] };
 
@@ -122,7 +122,63 @@ const MARKET_MISSIONS = [
     memory: "あさいちの おもいで", icon: "🧺" }
 ];
 
-MISSIONS.push(...STATION_MISSIONS, ...MARKET_MISSIONS);
+Object.assign(PLACES, {
+  hall: { name: "かいかん", icon: "🏠", art: "house yellow", x: 29, y: 48, district: "harbor" },
+  dock: { name: "ふなつきば", icon: "⛵", art: "dock", x: 68, y: 29, district: "harbor" },
+  storehouse: { name: "くら", icon: "📦", art: "house red", x: 72, y: 68, district: "harbor" }
+});
+
+const MEMO_MISSIONS = [
+  { id: "memo-bakery", chapter: 3, title: "ぱんやの うらぐち", place: "bakery", address: word("ぱんや"),
+    lesson: "ぱうら", tip: "こんどの 手紙には、どこへ とどけるかを しめす メモも あるよ。ことばの あいだの 空いた マスを みつけよう。",
+    memo: { text: "みせの うら", choices: ["おもてぐち", "うらぐち", "よこの まど"], answer: "うらぐち" },
+    person: "ぱんやの こむぎさん", message: "うらぐちまで ありがとう。みせの まえは、きょうは ぱんを ならべるので いっぱいだったんだ。",
+    memory: "うらぐちの ふうとう", icon: "✉️" },
+  { id: "memo-pond", chapter: 3, title: "はしの どちらがわ？", place: "pond", address: word("いけ"),
+    lesson: "はしてまえ", tip: "メモの ことばを つなげて よむと、はしの どちらがわへ いけばよいか わかるよ。",
+    memo: { text: "はしの てまえ", choices: ["はしを わたる", "はしの まんなか", "はしを わたる まえ"], answer: "はしを わたる まえ" },
+    person: "いけの みまもりやさん", message: "まっていたよ。みなとの おまつりの あんないだね。きみにも とどけて ほしい 手紙が あるそうだよ。",
+    memory: "はしの まえの おしらせ", icon: "🌉" },
+  { id: "memo-hall", chapter: 3, title: "まどべの うけとりば", place: "hall", address: word("かいかん"),
+    lesson: "まどそば", tip: "「ど」と「ば」には、まえに 5の てんだけの マスが つくよ。",
+    memo: { text: "まどの そば", choices: ["いりぐちの つくえ", "まどの そばの かご", "まんなかの いす"], answer: "まどの そばの かご" },
+    person: "かいかんの しずくさん", message: "ありがとう！ まどの そばの かごは、おまつりの 手紙を あつめる ところだよ。",
+    memory: "まどべの かご", icon: "🧺" },
+  { id: "memo-dock", chapter: 3, title: "ふねを まつ ひとへ", place: "dock", address: word("ふなつきば"),
+    lesson: "ふねばした", tip: "メモに かいてある ばしょを、ふなつきばで みつけよう。",
+    memo: { text: "ふねの そば", choices: ["まちあいしつ", "はしの した", "ふねの となり"], answer: "ふねの となり" },
+    person: "ふねの なぎさん", message: "おまつりの 手紙が そろったよ。じゅんびの にもつも、いっしょに おねがいできるかな？",
+    memory: "ふねの はた", icon: "⛵" }
+];
+
+const FESTIVAL_MISSIONS = [
+  { id: "festival-stamps", chapter: 4, title: "きってを そろえよう", place: "hall", address: word("かいかん"),
+    cargo: word("きって"), choices: ["きて", "きって", "きのこ"], quantity: "2",
+    lesson: "きてっ", tip: "ちいさい「っ」は 2の てん ひとつ。にもつの 名前と かずを よんで、そろえよう。",
+    person: "かいかんの しずくさん", message: "きってが 2まい そろったよ。おまつりの 手紙に はれるね！",
+    memory: "おまつりの きって", icon: "🎟️" },
+  { id: "festival-room", chapter: 4, title: "ふたけたの とびら", place: "storehouse", address: word("くら"),
+    room: "12", doors: ["1", "2", "12"], memo: { text: "はこの なか", choices: ["はこの となり", "はこの なか", "はこの うえ"], answer: "はこの なか" },
+    lesson: "くらはこ", tip: "12は、数符の あとに 1、2と ならべるよ。くらの とびらと、手紙を おく ばしょを さがそう。",
+    person: "くらの みなとさん", message: "12の へやに とどいたよ。はこの なかに いれてくれて ありがとう。",
+    memory: "12の とびら", icon: "🔑" },
+  { id: "festival-lanterns", chapter: 4, title: "あかい はこに いれよう", place: "dock", address: word("ふなつきば"),
+    cargo: word("あかり"), choices: ["あかり", "はな", "きって"], quantity: "3",
+    memo: { text: "あかい はこ", choices: ["きいろの はこ", "あかい はこ", "あおい はこ"], answer: "あかい はこ" },
+    lesson: "あかりいはこ", tip: "点字の メモと かずを たよりに、あかりを 入れる はこを えらぼう。",
+    person: "ふねの なぎさん", message: "あかりが 3つ そろったよ。みなとに あかりを つけられるね。",
+    memory: "みなとの あかり", icon: "🏮" },
+  { id: "festival-reply", chapter: 4, title: "おまつり さいごの 手紙", place: "hall", address: word("かいかん"),
+    memo: { text: "みんなの まえ", choices: ["うらの へや", "みんなの まえの つくえ", "そとの かご"], answer: "みんなの まえの つくえ" },
+    reply: word("まってる"), replyNote: "「まってる」と 点字で へんじを うとう。ちいさい「っ」の 点も わすれずに。",
+    lesson: "まってる", tip: "メモで おきばを たしかめて、さいごに 点字で へんじを かこう。",
+    person: "かいかんの しずくさん", message: "みなとの おまつりの したくは おしまい！ あしたも みんなが あそびに くるよ。",
+    memory: "おまつりの ごしょうたい", icon: "🎉" }
+];
+
+const CAMPAIGN_CHAPTERS = [CHAPTER_ONE, STATION_MISSIONS, MEMO_MISSIONS, FESTIVAL_MISSIONS];
+const CHAPTER_TITLES = ["はいたつに いこう", "駅前通りの 配達", "配達メモの なぞ", "みなとの おまつり"];
+MISSIONS.push(...STATION_MISSIONS, ...MARKET_MISSIONS, ...MEMO_MISSIONS, ...FESTIVAL_MISSIONS);
 
 const FIND_SPOTS = {
   post: { word: "ゆうびん", options: ["ゆうびん", "こむぎこ", "はなや"], note: "ゆうびんきょくの ポストに ついていたよ。" },

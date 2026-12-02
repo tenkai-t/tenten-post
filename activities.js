@@ -28,17 +28,17 @@ function normalizeKana(value) {
 
 function districtTabs(action, selected = district) {
   if (!finished(CHAPTER_ONE)) return "";
-  return `<div class="district-tabs" role="group" aria-label="地図の エリア">${[
-    ["village", "ゆうびんきょく通り"], ["station", "えきまえ通り"]
-  ].map(([id, name]) => button(name, action, id, "paper", `aria-pressed="${id === selected}"`)).join("")}</div>`;
+  const tabs = [["village", "ゆうびんきょく通り"], ["station", "えきまえ通り"]];
+  if (action === "district" && finished(MARKET_MISSIONS)) tabs.push(["harbor", "みなと通り"]);
+  return `<div class="district-tabs" role="group" aria-label="地図の エリア">${tabs.map(([id, name]) => button(name, action, id, "paper", `aria-pressed="${id === selected}"`)).join("")}</div>`;
 }
 
 function numberUnit(number) {
-  return { cells: [NUMBER_SIGN, NUMBER_POINTS[number]] };
+  return { cells: [NUMBER_SIGN, ...[...number].map(digit => NUMBER_POINTS[digit])] };
 }
 
-function numberCards() {
-  return `<div class="kana-grid room-cards">${Object.keys(NUMBER_POINTS).map(number =>
+function numberCards(numbers = Object.keys(NUMBER_POINTS)) {
+  return `<div class="kana-grid room-cards">${numbers.map(number =>
     `<div class="kana-card">${readingCells(numberUnit(number), "mini")}<strong>${number}</strong></div>`
   ).join("")}</div>`;
 }
@@ -47,10 +47,10 @@ function roomMarkup(m, run) {
   return `<section class="panel"><h2>どの とびらに とどける？</h2>
     <p>ふうとうの ばんごうを よもう。</p>
     <div class="number-envelope">${readingCells(numberUnit(m.room), "large")}</div>
-    <div class="room-doors">${Object.keys(NUMBER_POINTS).map(number =>
-      button(`<span class="door door-${number}" aria-hidden="true"></span>${number}ごうしつ`, "room-pick", number, "paper")).join("")}</div>
+    <div class="room-doors">${(m.doors || Object.keys(NUMBER_POINTS)).map(number =>
+      button(`<span class="door door-${number === "12" ? "3" : number}" aria-hidden="true"></span>${number}ごうしつ`, "room-pick", number, "paper")).join("")}</div>
     ${run.roomFeedback ? `<p class="notice">${run.roomFeedback}</p>` : ""}
-    <details class="ref-help"><summary>ばんごうの ヒント</summary><p>はじめの マスは 数符。つぎの マスと、したの かたちを くらべよう。</p>${numberCards()}</details>
+    <details class="ref-help"><summary>ばんごうの ヒント</summary><p>はじめの マスは 数符。その あとの マスと、したの かたちを くらべよう。</p>${numberCards(m.doors)}</details>
   </section>`;
 }
 
@@ -170,7 +170,7 @@ function chooseDailyPlace(id, control) {
 function prepareLetter(value) {
   const secret = normalizeKana(value);
   if (!secret || [...secret].length > 6 || [...secret].some(kana => !KANA_POINTS[kana] && !EXTRA_KANA[kana])) {
-    letter.feedback = "ひらがなで 1〜6もじ いれてね。基本の かなと、ぱ・ば・ぶ・び・ぎが つかえるよ。";
+    letter.feedback = "ひらがなで 1〜6もじ いれてね。基本の かなと、小さい っ・ぱ・ば・ぶ・び・ぎ・どが つかえるよ。";
     render("#letter-secret", true);
     say(letter.feedback);
     return;
@@ -284,14 +284,18 @@ const activityActions = {
   district: value => { district = value; placeNote = ""; render('[data-action="district"][aria-pressed="true"]', true); },
   "room-pick": value => {
     if (value === mission().room) {
-      setStage("visit");
+      advanceDelivery("room");
     } else {
-      save.run.roomFeedback = "ちがう とびらだったよ。数符の つぎの マスを たしかめよう。";
+      save.run.roomFeedback = "ちがう とびらだったよ。数符の あとの マスを たしかめよう。";
       persist();
       render(`[data-action="room-pick"][data-value="${value}"]`, true);
       say(save.run.roomFeedback);
     }
   },
+  "memo-pick": chooseMemo,
+  "memo-hint": readMemoHint,
+  "quantity-change": changeQuantity,
+  "quantity-check": checkQuantity,
   daily: openDaily,
   "daily-next": advanceDaily,
   "daily-cargo": chooseDailyCargo,
@@ -330,3 +334,90 @@ const activityActions = {
     }
   }
 };
+
+// 配達先に着いたら、依頼に書かれている手順だけを順に進める。
+function advanceDelivery(current) {
+  const m = mission();
+  const stages = ["map", ...(m.room ? ["room"] : []), ...(m.memo ? ["memo"] : []),
+    ...(m.quantity ? ["quantity"] : []), "visit"];
+  setStage(stages[stages.indexOf(current) + 1]);
+}
+
+function memoMarkup(memo, run) {
+  const groups = memo.text.split(" ");
+  return `<section class="panel"><h2>点字の 配達メモを よもう</h2>
+    <p>メモを よんで、どこに とどけるか えらぼう。</p>
+    <div class="memo-paper" role="group" aria-label="配達メモ">${groups.map((part, i) =>
+      `${i ? '<span class="memo-space" role="img" aria-label="空白1マス"></span>' : ""}
+      <span class="memo-word" role="group" aria-label="${i + 1}つめの ことば">${word(part).map(unit => readingCells(unit, "large")).join("")}</span>`
+    ).join("")}</div>
+    <div class="controls">${memo.choices.map(choice => button(choice, "memo-pick", choice, "paper")).join("")}</div>
+    ${run.memoFeedback ? `<p class="notice">${run.memoFeedback}</p>` : ""}
+    <div class="controls">${button("メモの ヒント", "memo-hint", "", "quiet")}</div>
+    ${run.memoHint === 1 ? '<p>空いている マスで ことばを くぎって、ひとつずつ よもう。</p>' : ""}
+    ${run.memoHint >= 2 ? `<p>さいしょの ことばは「${groups[0]}」だよ。</p>${lessonCards(groups[0])}` : ""}
+  </section>`;
+}
+
+function chooseMemo(value) {
+  if (value === mission().memo.answer) {
+    advanceDelivery("memo");
+    return;
+  }
+  save.run.memoFeedback = "ちがう ばしょだよ。メモを もう いちど よんでみよう。";
+  persist();
+  render(`[data-action="memo-pick"][data-value="${value}"]`, true);
+  say(save.run.memoFeedback);
+}
+
+function readMemoHint() {
+  const run = save.run;
+  run.memoHint = Math.min((run.memoHint || 0) + 1, 2);
+  persist();
+  render('[data-action="memo-hint"]', true);
+  const cue = run.memoHint === 1 ? "空いている マスで ことばを くぎるよ。" :
+    `さいしょの ことばは「${mission().memo.text.split(" ")[0]}」。`;
+  say(cue);
+  speak(cue);
+}
+
+function quantityMarkup(m, run) {
+  const count = run.packed || 0;
+  const cargo = m.cargo.map(unit => unit.kana).join("");
+  return `<section class="panel"><h2>点字の かずだけ はこに いれよう</h2>
+    <p>にもつは「${cargo}」。かずを よんで、はこに いれよう。</p>
+    <div class="number-envelope">${readingCells(numberUnit(m.quantity), "large")}</div>
+    <div class="pack-box" role="group" aria-label="はこの なか">
+      <p><strong>${count}</strong> こ</p>
+      <div aria-hidden="true">${Array.from({ length: count }, () => "▪").join(" ")}</div>
+    </div>
+    <div class="controls">
+      ${button("1こ いれる", "quantity-change", "1", "paper", count >= 8 ? "disabled" : "")}
+      ${button("1こ もどす", "quantity-change", "-1", "paper", count <= 0 ? "disabled" : "")}
+      ${button("これで とどける", "quantity-check", "", "primary")}
+    </div>
+    ${run.packFeedback ? `<p class="notice">${run.packFeedback}</p>` : ""}
+    <details class="ref-help"><summary>かずの ヒント</summary>${numberCards()}</details>
+  </section>`;
+}
+
+function changeQuantity(value) {
+  const run = save.run;
+  run.packed = Math.max(0, Math.min(8, (run.packed || 0) + Number(value)));
+  run.packFeedback = "";
+  persist();
+  render(`[data-action="quantity-change"][data-value="${value}"]:not(:disabled), [data-action="quantity-check"]`, true);
+  say(`はこの なかは ${run.packed}こ。`);
+}
+
+function checkQuantity() {
+  const run = save.run;
+  if (run.packed === Number(mission().quantity)) {
+    advanceDelivery("quantity");
+    return;
+  }
+  run.packFeedback = "かずが ちがうよ。数符の あとの マスを たしかめよう。";
+  persist();
+  render('[data-action="quantity-check"]', true);
+  say(run.packFeedback);
+}

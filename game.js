@@ -75,8 +75,8 @@ function finished(group) {
 }
 
 function progress(m = null) {
-  const chapter = m ? (m.chapter === 2 || MARKET_MISSIONS.includes(m) ? 2 : 1) : finished(CHAPTER_ONE) ? 2 : 1;
-  const group = chapter === 2 ? STATION_MISSIONS : CHAPTER_ONE;
+  const chapter = m ? m.chapter || (MARKET_MISSIONS.includes(m) ? 2 : 1) : CAMPAIGN_CHAPTERS.length;
+  const group = CAMPAIGN_CHAPTERS[chapter - 1];
   const count = group.filter(item => save.done.includes(item.id)).length;
   return `<div class="progress"><div><strong>第${chapter}章</strong><span>${count} / ${group.length} 通</span></div><progress value="${count}" max="${group.length}" aria-label="第${chapter}章の配達"></progress></div>`;
 }
@@ -87,7 +87,8 @@ function districtOf(place) {
 
 function placeOpen(place) {
   return (!place.north || save.done.includes("lane")) &&
-    (place.district !== "station" || finished(CHAPTER_ONE));
+    (place.district !== "station" || finished(CHAPTER_ONE)) &&
+    (place.district !== "harbor" || finished(MARKET_MISSIONS));
 }
 
 function mapMarkup(mode = "view", area = "village") {
@@ -105,7 +106,9 @@ function mapMarkup(mode = "view", area = "village") {
     const detail = id === "flowers" && flowering ? "✿ ✿ ✿" :
       id === "bakery" && save.done.includes("market-flour") ? "🥖 🍞" :
       id === "market" && save.done.includes("market-bread") ? "あさいち" : "";
-    const flower = detail ? `<span class="flowering" aria-hidden="true">${detail}</span>` : "";
+    const festivalLights = area === "harbor" && save.done.includes("festival-lanterns");
+    const mark = detail || (festivalLights && (id === "dock" || id === "hall") ? "🏮 🏮" : "");
+    const flower = mark ? `<span class="flowering" aria-hidden="true">${mark}</span>` : "";
     const spot = FIND_SPOTS[id];
     const caption = `<span class="pin-label">${locked ? "とおれない" : mode === "hunt" && spot ? (save.found.includes(id) ? "✓ " : "• ") + place.name : place.name}</span>`;
     const style = `--x:${place.x}%;--y:${place.y}%`;
@@ -113,7 +116,7 @@ function mapMarkup(mode = "view", area = "village") {
     if (mode === "hunt" && !spot) return `<span class="pin" style="${style}">${art}${caption}</span>`;
     return `<button class="pin" style="${style}" data-action="${mode === "hunt" ? "spot" : mode === "daily" ? "daily-pick" : "map-place"}" data-value="${id}" aria-label="${place.name}${mode === "hunt" && save.found.includes(id) ? "、はっけんずみ" : ""}">${art}${flower}${caption}</button>`;
   }).join("");
-  return `<div class="map ${area === "station" ? "station-map" : ""} ${mode === "hero" ? "hero-map" : ""}" ${mode === "hero" ? 'aria-hidden="true"' : ""}>
+  return `<div class="map ${area === "village" ? "" : area + "-map"} ${mode === "hero" ? "hero-map" : ""}" ${mode === "hero" ? 'aria-hidden="true"' : ""}>
     <div class="map-river" aria-hidden="true"></div><div class="road road-one"></div><div class="road road-two"></div><div class="road road-three"></div>
     <div aria-hidden="true" class="bridge"></div>
     ${decorations.map(([type, x, y]) => `<span aria-hidden="true" class="decoration ${type}" style="--x:${x}%;--y:${y}%"></span>`).join("")}
@@ -161,7 +164,7 @@ function hubPage() {
   const pending = MISSIONS.find(m => !save.done.includes(m.id));
   const completed = !pending;
   return `<div class="hub">
-    <div class="page-head"><div><p class="eyebrow">まちの ゆうびんきょく</p><h1>${completed ? "あさいちの はいたつ クリア！" : pending.chapter === 2 ? "駅前通りの 配達" : MARKET_MISSIONS.includes(pending) ? "あさいちの はいたつ" : "はいたつに いこう"}</h1></div>${progress()}</div>
+    <div class="page-head"><div><p class="eyebrow">まちの ゆうびんきょく</p><h1>${completed ? "第4章 クリア！" : MARKET_MISSIONS.includes(pending) ? "あさいちの はいたつ" : CHAPTER_TITLES[(pending.chapter || 1) - 1]}</h1></div>${progress(pending)}</div>
     ${storageAvailable ? "" : '<p class="notice">この ブラウザでは つづきが ほぞんできません。</p>'}
     <div class="town-layout">
       <section class="panel job-panel">
@@ -169,7 +172,7 @@ function hubPage() {
         ${hubNote ? `<p class="notice">${hubNote}</p>` : ""}
         ${pending ? `<div class="job"><span class="job-icon" aria-hidden="true">✉</span><div><strong>${pending.title}</strong><p>${save.run ? "とちゅうの はいたつ" : pending.id === "first" ? "あんないつき" : "あたらしい いらい"}</p></div></div>
         ${button(save.run ? "はいたつに もどる" : "ふうとうを ひらく", "mission", pending.id, "primary wide")}`
-        : "<p>ふたつの 通りと あさいちの はいたつを おえたよ。</p>"}
+        : "<p>まちの 手紙を ぜんぶ とどけて、みなとの おまつりが はじまったよ。</p>"}
         <h3>れんしゅう</h3>
         ${button(dueKana().length ? `ふくしゅう（${dueKana().length}文字）` : "点字の れんしゅう", "review", "", "paper wide")}
         <details class="history"><summary>はいたつの きろく</summary><ol>${MISSIONS.map(m =>
@@ -212,7 +215,8 @@ function missionPage() {
   const m = mission();
   const run = save.run;
   const steps = [["lesson", "まなぶ"], ["read", "よむ"], ...(m.cargo ? [["cargo", "えらぶ"], ["choose", "えらぶ"]] : []),
-    ["map", "とどける"], ...(m.room ? [["room", "ばんごう"]] : []), ["visit", "とどける"], ...(m.reply ? [["reply", "へんじ"]] : [])];
+    ["map", "地図"], ...(m.room ? [["room", "ばんごう"]] : []),
+    ...(m.memo ? [["memo", "メモ"]] : []), ...(m.quantity ? [["quantity", "かず"]] : []), ["visit", "とどける"], ...(m.reply ? [["reply", "へんじ"]] : [])];
   const stepName = steps.find(([stage]) => stage === run.stage)[1];
   const names = [...new Set(steps.map(([, name]) => name))];
   const bodies = {
@@ -220,7 +224,7 @@ function missionPage() {
       <h2>てんの かたちを みよう</h2><p>${m.tip}</p>
       ${m.id === "first" ? `<div class="orientation"><div class="point-numbers" role="img" aria-label="左は上から1、2、3。右は上から4、5、6。">${rows.map(n => `<span aria-hidden="true">${n}</span>`).join("")}</div><p>つぶの ような まるが、てんの ある ところ。くぼんだ まるは、てんの ない ところだよ。</p></div>` : ""}
       ${lessonCards(m.lesson)}
-      ${m.room ? numberCards() : ""}
+      ${m.room || m.quantity ? numberCards(m.doors) : ""}
       <div class="controls">${button("てがみを よむ", "step", "read", "primary")}</div>
     </section>`,
     read: () => quizMarkup(m.address, save.run.quiz, "あてさきを よもう"),
@@ -235,6 +239,8 @@ function missionPage() {
         .map(([id, p]) => button(`<span aria-hidden="true">${p.icon}</span> ${p.name}`, "map-place", id, "paper")).join("")}</div>
       ${placeNote ? `<p class="notice">${placeNote}</p>` : ""}</section>`,
     room: () => roomMarkup(m, run),
+    memo: () => memoMarkup(m.memo, run),
+    quantity: () => quantityMarkup(m, run),
     visit: () => `<section class="panel visit"><div class="visit-icon" aria-hidden="true">${PLACES[m.place].icon}</div>
       <h2>${m.person}</h2><p class="speech">${m.message}</p><div class="controls">${m.reply
         ? button("へんじを つくる", "step", "reply", "primary")
@@ -242,7 +248,7 @@ function missionPage() {
     reply: () => replyMarkup(m)
   };
   return `<div class="mission-shell"><div class="mission-top">${button("ゆうびんきょく", "hub", "", "quiet")}${progress(m)}</div>
-    <div class="mission-head"><p class="eyebrow">${m.id === "first" ? "はじめての いらい" : m.chapter === 2 ? "第2章の いらい" : MARKET_MISSIONS.includes(m) ? "あさいちの いらい" : "第1章の いらい"}</p><h1>${m.title}</h1>
+    <div class="mission-head"><p class="eyebrow">${m.id === "first" ? "はじめての いらい" : MARKET_MISSIONS.includes(m) ? "あさいちの いらい" : `第${m.chapter || 1}章の いらい`}</p><h1>${m.title}</h1>
     <ol class="steps">${names.map((name, index) => `<li ${name === stepName ? 'aria-current="step"' : ""}><span>${index + 1}</span>${name}</li>`).join("")}</ol></div>
     ${bodies[run.stage]()}
   </div>`;
@@ -353,11 +359,12 @@ function subpage(title, body) {
 
 function bookPage() {
   const learned = new Set(MISSIONS.filter(m => save.done.includes(m.id) || save.run?.id === m.id)
-    .flatMap(m => [...m.lesson].filter(kana => kana in KANA_POINTS)));
+    .flatMap(m => [...m.lesson].filter(kana => ROWS.some(([, chars]) => chars.includes(kana)))));
   return subpage("点字図鑑", `<section class="panel"><p>たて3つ、よこ2つで 1マス。左は 1・2・3、右は 4・5・6。<br>「${learned.size} / 46 もじ」は、いらいで であった もじの かずだよ。</p>
     ${ROWS.map(([name, chars]) => `<section class="book-row"><h2>${name}</h2>${lessonCards(chars)}</section>`).join("")}
     <section class="book-row"><h2>にごる 音・まるの つく 音</h2>${lessonCards(Object.keys(EXTRA_KANA).join(""))}</section>
-    <section class="book-row"><h2>部屋の ばんごう</h2>${numberCards()}</section></section>`);
+    <section class="book-row"><h2>小さい つ</h2>${lessonCards("っ")}</section>
+    <section class="book-row"><h2>数や 部屋の ばんごう</h2>${numberCards(["1", "2", "3", "12"])}</section></section>`);
 }
 
 function settingsPage() {
@@ -437,7 +444,7 @@ function visitPlace(id, fromList = false) {
       ? "はなやの みせさきに、たくさん はなが さいているよ。"
       : `${place.name}を みつけたよ。`;
   } else if (id === mission().place) {
-    setStage(mission().room ? "room" : "visit");
+    advanceDelivery("map");
     return;
   } else {
     placeNote = `ここは「${place.name}」。てがみの あてさきと くらべてみよう。`;
@@ -518,6 +525,9 @@ function finishMission() {
   persist();
   hubNote = m.id === "woods" ? "第1章 クリア！ えきまえ通りが ひらいたよ。" :
     m.id === "room-3" ? "第2章 クリア！ あさいちの れんぞく はいたつが とどいたよ。" :
+    m.id === "market-note" ? "みなと通りが ひらいたよ。第3章で 配達メモを よもう。" :
+    m.id === "memo-dock" ? "第3章 クリア！ みなとの おまつりを じゅんびしよう。" :
+    m.id === "festival-reply" ? "第4章 クリア！ みなとの おまつりが はじまったよ。" :
     m.id === "lane" ? "あたらしい みちが ひらいたよ。にわと もりにも いける！" :
     `おとどけ かんりょう。「${m.memory}」が アルバムに ふえたよ。`;
   show("hub");
