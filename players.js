@@ -94,6 +94,7 @@ function selectPlayer(id) {
     playerId = id;
     save = load();
     review = null;
+    resetWorkshop();
     letter = blankLetter();
     huntArea = "village";
     huntSpot = "";

@@ -337,3 +337,23 @@ button.pin:hover .pin-label { background: #fbecbd; }
 .pack-box { display: flex; align-items: center; gap: 1rem; min-height: 64px; padding: .5rem .85rem; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
 .pack-box strong { font-size: 1.3rem; }
 .pack-box div { color: var(--accent); font-size: 1.3rem; letter-spacing: .2rem; }
+
+.workshop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr)); gap: .65rem; }
+.workshop-body { margin-top: 1.1rem; }
+.envelope-grid { margin-top: .8rem; }
+.envelope-card { display: grid; justify-content: start; justify-items: start; gap: .45rem; min-height: 76px; }
+.workshop-word { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .3rem; max-width: 100%; }
+.envelope-card .workshop-word { gap: .15rem; }
+.envelope-card .mini { padding: .1rem; }
+.envelope-card[aria-pressed="true"], .proof-cell[aria-pressed="true"],
+[data-action="sort-start"][aria-pressed="true"], [data-action="letter-stamp"][aria-pressed="true"] { border: 2px solid var(--green); }
+.proof-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(50px, 1fr)); gap: .5rem; max-width: 355px; }
+.proof-cell { display: grid; justify-items: center; gap: .3rem; min-height: 65px; }
+.replay-list { margin: .75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: .5rem; list-style: none; }
+.replay-list .btn { width: 100%; text-align: start; }
+.stamp-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(137px, 100%), 1fr)); gap: .6rem; padding: 0; }
+.stamp-grid li { display: grid; justify-items: center; gap: .35rem; padding: .7rem .45rem; background: var(--soft); border-radius: 11px; text-align: center; }
+.stamp-grid small { color: var(--muted); }
+.postage-stamp { display: grid; place-items: center; width: 47px; height: 55px; border: 2px dotted var(--accent); border-radius: 5px; background: var(--paper); font-size: 1.45rem; }
+.letter-postage { display: flex; justify-content: end; padding: .35rem .5rem; }
+.memo-word .workshop-word { flex-wrap: nowrap; }

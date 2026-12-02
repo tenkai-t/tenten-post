@@ -19,7 +19,7 @@ let storageAvailable = true;
 
 function load() {
   const raw = playerSave(playerId);
-  const fresh = { version: 1, started: false, done: [], errors: {}, run: null, daily: null, dailyDays: [], found: [] };
+  const fresh = { version: 1, started: false, done: [], errors: {}, run: null, daily: null, dailyDays: [], found: [], workshop: { sort: 0, proof: 0, practice: 0 } };
   const data = { ...fresh, ...(raw?.version === 1 ? raw : {}) };
   data.settings = { ...settingsDefaults, ...data.settings };
   if (data.daily?.done && !data.dailyDays.includes(data.daily.date)) {
@@ -29,6 +29,7 @@ function load() {
 }
 
 function persist() {
+  if (replayRun && screen === "mission") return;
   storageAvailable = writeStorage(playerSaveKey(playerId), save);
 }
 
@@ -181,39 +182,55 @@ function hubPage() {
       <section class="map-panel"><h2>まちの 地図</h2>${districtTabs("district")}${mapMarkup("view", district)}${placeNote ? `<p class="notice">${placeNote}</p>` : ""}</section>
     </div>
     ${activityMenu()}
+    ${workshopMenu()}
     <section class="panel album"><h2>おもいで アルバム</h2>${memoryGrid()}</section>
   </div>`;
 }
 
+function runState() {
+  return replayRun || save.run;
+}
+
 function mission() {
-  return MISSIONS.find(m => m.id === save.run?.id);
+  return MISSIONS.find(m => m.id === runState()?.id);
 }
 
 function activeCells() {
-  return save.run.stage === "cargo" ? mission().cargo : mission().address;
+  return runState().stage === "cargo" ? mission().cargo : mission().address;
 }
 
 function activeQuiz() {
-  return screen === "review" ? review : screen === "daily" ? save.daily.quiz : save.run.quiz;
+  return screen === "review" ? review : screen === "daily" ? save.daily.quiz : runState().quiz;
 }
 
 function blankQuiz(cells) {
   return { index: 0, solved: [], hints: cells.map(() => 0), values: cells.map(() => ""), feedback: "" };
 }
 
+function newMissionRun(m) {
+  return { id: m.id, stage: "lesson", quiz: blankQuiz(m.address), reply: [], draft: [], replyHint: 0, replyFeedback: "" };
+}
+
 function startMission(id) {
+  replayRun = null;
   if (!save.run) {
-    const next = MISSIONS.find(m => m.id === id);
-    save.run = { id, stage: "lesson", quiz: blankQuiz(next.address), reply: [], draft: [], replyHint: 0, replyFeedback: "" };
+    save.run = newMissionRun(MISSIONS.find(m => m.id === id));
     persist();
   }
   hubNote = "";
   show("mission");
 }
 
+function startReplay(id) {
+  if (!save.done.includes(id)) return;
+  replayFinished = false;
+  replayRun = newMissionRun(MISSIONS.find(m => m.id === id));
+  show("mission");
+}
+
 function missionPage() {
   const m = mission();
-  const run = save.run;
+  const run = runState();
   const steps = [["lesson", "まなぶ"], ["read", "よむ"], ...(m.cargo ? [["cargo", "えらぶ"], ["choose", "えらぶ"]] : []),
     ["map", "地図"], ...(m.room ? [["room", "ばんごう"]] : []),
     ...(m.memo ? [["memo", "メモ"]] : []), ...(m.quantity ? [["quantity", "かず"]] : []), ["visit", "とどける"], ...(m.reply ? [["reply", "へんじ"]] : [])];
@@ -227,8 +244,8 @@ function missionPage() {
       ${m.room || m.quantity ? numberCards(m.doors) : ""}
       <div class="controls">${button("てがみを よむ", "step", "read", "primary")}</div>
     </section>`,
-    read: () => quizMarkup(m.address, save.run.quiz, "あてさきを よもう"),
-    cargo: () => quizMarkup(m.cargo, save.run.quiz, "たのみごとを よもう"),
+    read: () => quizMarkup(m.address, runState().quiz, "あてさきを よもう"),
+    cargo: () => quizMarkup(m.cargo, runState().quiz, "たのみごとを よもう"),
     choose: () => `<section class="panel"><h2>どの にもつを はこぶ？</h2>
       <p>てがみに「<strong>${m.cargo.map(c => c.kana).join("")}</strong>」と かいて あったよ。</p>
       <div class="controls">${m.choices.map(c => button(c, "cargo-choice", c, "paper")).join("")}</div>
@@ -247,8 +264,8 @@ function missionPage() {
         : button("はいたつ おしまい", "finish", "", "primary")}</div></section>`,
     reply: () => replyMarkup(m)
   };
-  return `<div class="mission-shell"><div class="mission-top">${button("ゆうびんきょく", "hub", "", "quiet")}${progress(m)}</div>
-    <div class="mission-head"><p class="eyebrow">${m.id === "first" ? "はじめての いらい" : MARKET_MISSIONS.includes(m) ? "あさいちの いらい" : `第${m.chapter || 1}章の いらい`}</p><h1>${m.title}</h1>
+  return `<div class="mission-shell"><div class="mission-top">${replayRun ? button("れんしゅうに もどる", "replay-exit", "", "quiet") : button("ゆうびんきょく", "hub", "", "quiet")}${replayRun ? "" : progress(m)}</div>
+    <div class="mission-head"><p class="eyebrow">${replayRun ? "配達の やり直し" : m.id === "first" ? "はじめての いらい" : MARKET_MISSIONS.includes(m) ? "あさいちの いらい" : `第${m.chapter || 1}章の いらい`}</p><h1>${m.title}</h1>
     <ol class="steps">${names.map((name, index) => `<li ${name === stepName ? 'aria-current="step"' : ""}><span>${index + 1}</span>${name}</li>`).join("")}</ol></div>
     ${bodies[run.stage]()}
   </div>`;
@@ -285,7 +302,7 @@ function quizMarkup(cells, quiz, title) {
   const hint = hints[index];
   const complete = solved.length === cells.length;
   const answered = solved.includes(index);
-  const guided = screen === "mission" && save.run.id === "first";
+  const guided = screen === "mission" && runState().id === "first";
   const free = save.settings.mode === "free" && !guided;
   return `<section class="panel quiz">
     <div class="quiz-head"><h2>${title}</h2><span class="counter">${positionLabel(index)} / ${totalCells} マス</span></div>
@@ -312,14 +329,14 @@ function quizMarkup(cells, quiz, title) {
         ${!answered && !guided ? `<details class="ref-help"><summary>もじの いちらん</summary>${lessonCards([...new Set(cells.map(c => c.kana).join("") + answerChoices(cells, index).join(""))].sort((a,b) => Object.keys(KANA_POINTS).indexOf(a) - Object.keys(KANA_POINTS).indexOf(b)).join(""))}</details>` : ""}
       </div>
     </div>
-    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : screen === "daily" ? (save.daily.stage === "cargo" ? "にもつを えらぶ" : dailyMission().cargo ? "にもつの てがみを よむ" : "地図で とどける") : save.run.stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
+    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : screen === "daily" ? (save.daily.stage === "cargo" ? "にもつを えらぶ" : dailyMission().cargo ? "にもつの てがみを よむ" : "地図で とどける") : runState().stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
       screen === "review" ? "review-end" : screen === "daily" ? "daily-next" : "quiz-next", "", "primary") :
       answered ? button("つぎの マスを よむ", "next-unsolved", "", "primary") : ""}</div>
   </section>`;
 }
 
 function replyMarkup(m) {
-  const run = save.run;
+  const run = runState();
   const target = m.reply[run.reply.length];
   const ready = !target;
   return `<section class="panel quiz reply">
@@ -390,7 +407,7 @@ function aboutPage() {
   </section>`);
 }
 
-const views = { players: playersPage, "player-form": playerFormPage, daily: dailyPage, maker: makerPage, hunt: huntPage, title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
+const views = { sort: sortPage, proof: proofPage, practice: practicePage, stamps: stampsPage, players: playersPage, "player-form": playerFormPage, daily: dailyPage, maker: makerPage, hunt: huntPage, title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
 
 function render(focus = "", keepScroll = false) {
   document.documentElement.classList.toggle("high-contrast", save.settings.contrast);
@@ -413,6 +430,7 @@ function render(focus = "", keepScroll = false) {
 
 function show(target) {
   placeNote = "";
+  if (target === "title" || target === "hub") replayRun = null;
   if (target === "hub" && !save.started) {
     show("title");
     return;
@@ -427,9 +445,9 @@ function openReference(target) {
 }
 
 function setStage(stage) {
-  save.run.stage = stage;
-  if (stage === "cargo") save.run.quiz = blankQuiz(mission().cargo);
-  if (stage === "choose") save.run.quiz.feedback = "";
+  runState().stage = stage;
+  if (stage === "cargo") runState().quiz = blankQuiz(mission().cargo);
+  if (stage === "choose") runState().quiz.feedback = "";
   persist();
   placeNote = "";
   render(".panel h2, .choice-map h2");
@@ -470,7 +488,7 @@ function gotoCell(index) {
 }
 
 function recordMistake(kana) {
-  save.errors[kana] = (save.errors[kana] || 0) + 1;
+  if (!replayRun) save.errors[kana] = (save.errors[kana] || 0) + 1;
 }
 
 function answer(value) {
@@ -520,6 +538,13 @@ function startReview() {
 
 function finishMission() {
   const m = mission();
+  if (replayRun) {
+    replayRun = null;
+    replayFinished = true;
+    show("practice");
+    say("配達の やり直しが おわったよ。");
+    return;
+  }
   save.done.push(m.id);
   save.run = null;
   persist();
@@ -545,7 +570,7 @@ function togglePoint(control, point, draft) {
 }
 
 function commitReply() {
-  const run = save.run;
+  const run = runState();
   const target = mission().reply[run.reply.length];
   if (dotsText(run.draft) === dotsText(target.points)) {
     run.reply.push(run.draft);
@@ -568,7 +593,7 @@ function commitReply() {
 }
 
 function backReply() {
-  const run = save.run;
+  const run = runState();
   if (!run.reply.length) return;
   run.draft = run.reply.pop();
   run.replyHint = 0;
@@ -579,7 +604,7 @@ function backReply() {
 }
 
 function replyHint() {
-  const run = save.run;
+  const run = runState();
   const { points } = mission().reply[run.reply.length];
   run.replyHint = Math.min(3, run.replyHint + 1);
   run.replyFeedback = run.replyHint === 1 ? "6つの どこに てんが あったか おもいだそう。" : "";
@@ -617,7 +642,7 @@ const actions = {
   answer,
   "next-unsolved": () => gotoCell(quizCells().findIndex((_, i) => !activeQuiz().solved.includes(i))),
   "quiz-next": () => {
-    const run = save.run;
+    const run = runState();
     setStage(run.stage === "cargo" ? "choose" : mission().cargo ? "cargo" : "map");
   },
   "cargo-choice": value => {
@@ -625,10 +650,10 @@ const actions = {
       setStage("map");
       return;
     }
-    save.run.quiz.feedback = "てがみで よんだ ことばと、くらべて みよう。";
+    runState().quiz.feedback = "てがみで よんだ ことばと、くらべて みよう。";
     persist();
     render(`[data-action="cargo-choice"][data-value="${value}"]`, true);
-    say(save.run.quiz.feedback);
+    say(runState().quiz.feedback);
   },
   review: startReview,
   "review-end": () => {
@@ -636,14 +661,15 @@ const actions = {
     show("hub");
   },
   "toggle-point": (value, control) => {
-    togglePoint(control, Number(value), save.run.draft);
+    togglePoint(control, Number(value), runState().draft);
     persist();
   },
   "reply-commit": commitReply,
   "reply-back": backReply,
   "reply-hint": replyHint,
   finish: finishMission,
-  ...activityActions
+  ...activityActions,
+  ...workshopActions
 };
 
 document.addEventListener("click", event => {

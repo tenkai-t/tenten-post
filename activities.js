@@ -3,7 +3,7 @@
 const LETTER_EXAMPLES = ["ねこ", "はな", "ぱん", "ありがとう", "ひみつ"];
 
 function blankLetter() {
-  return { stage: "intro", secret: "", draft: [], written: [], feedback: "" };
+  return { stage: "intro", secret: "", stamp: "", draft: [], written: [], feedback: "" };
 }
 
 let letter = blankLetter();
@@ -175,7 +175,7 @@ function prepareLetter(value) {
     say(letter.feedback);
     return;
   }
-  letter = { stage: "write", secret, draft: [], written: [], feedback: "" };
+  letter = { stage: "write", secret, stamp: "", draft: [], written: [], feedback: "" };
   render(".panel h2");
 }
 
@@ -209,13 +209,14 @@ function makerPage() {
         <details class="ref-help"><summary>この もじの かたち</summary>${braille(target.points, "mini")} ${dotsText(target.points)}</details>`
       : "<p>手紙を とじて、よむ人に 端末を わたそう。</p>"}
       ${notice}
+      ${target ? "" : letterStampPicker()}
       <div class="controls">${target ? button("1マス けってい", "letter-commit", "", "primary") : button("手紙を とじる", "letter-pass", "", "primary")}
       ${button("1マス もどす", "letter-back", "", "paper", written.length ? "" : "disabled")}</div></section>`;
   } else if (stage === "pass") {
-    body = `<section class="panel"><h2>よむ人に かわってね</h2><p>ことばを かくしたよ。端末を うけとったら 手紙を ひらこう。</p>
+    body = `<section class="panel"><h2>よむ人に かわってね</h2>${letterStamp()}<p>ことばを かくしたよ。端末を うけとったら 手紙を ひらこう。</p>
       <div class="controls">${button("手紙を ひらく", "letter-open", "", "primary")}</div></section>`;
   } else if (stage === "read") {
-    body = `<section class="panel"><h2>手紙の 点字を よもう</h2>
+    body = `<section class="panel"><h2>手紙の 点字を よもう</h2>${letterStamp()}
       <div class="word-cells">${written.map(points => braille(points, "large")).join("")}</div>
       <form id="letter-answer-form"><label for="letter-reading">よんだ ことば</label>
         <div class="form-line"><input id="letter-reading" name="reading" autocomplete="off" spellcheck="false">
@@ -286,10 +287,10 @@ const activityActions = {
     if (value === mission().room) {
       advanceDelivery("room");
     } else {
-      save.run.roomFeedback = "ちがう とびらだったよ。数符の あとの マスを たしかめよう。";
+      runState().roomFeedback = "ちがう とびらだったよ。数符の あとの マスを たしかめよう。";
       persist();
       render(`[data-action="room-pick"][data-value="${value}"]`, true);
-      say(save.run.roomFeedback);
+      say(runState().roomFeedback);
     }
   },
   "memo-pick": chooseMemo,
@@ -364,14 +365,14 @@ function chooseMemo(value) {
     advanceDelivery("memo");
     return;
   }
-  save.run.memoFeedback = "ちがう ばしょだよ。メモを もう いちど よんでみよう。";
+  runState().memoFeedback = "ちがう ばしょだよ。メモを もう いちど よんでみよう。";
   persist();
   render(`[data-action="memo-pick"][data-value="${value}"]`, true);
-  say(save.run.memoFeedback);
+  say(runState().memoFeedback);
 }
 
 function readMemoHint() {
-  const run = save.run;
+  const run = runState();
   run.memoHint = Math.min((run.memoHint || 0) + 1, 2);
   persist();
   render('[data-action="memo-hint"]', true);
@@ -402,7 +403,7 @@ function quantityMarkup(m, run) {
 }
 
 function changeQuantity(value) {
-  const run = save.run;
+  const run = runState();
   run.packed = Math.max(0, Math.min(8, (run.packed || 0) + Number(value)));
   run.packFeedback = "";
   persist();
@@ -411,7 +412,7 @@ function changeQuantity(value) {
 }
 
 function checkQuantity() {
-  const run = save.run;
+  const run = runState();
   if (run.packed === Number(mission().quantity)) {
     advanceDelivery("quantity");
     return;
