@@ -2,10 +2,12 @@
 
 const main = document.querySelector("#main");
 const announcement = document.querySelector("#announcement");
-const saveKey = "tenten-post.v1";
 const rows = [1, 4, 2, 5, 3, 6];
 const settingsDefaults = { mode: "choice", large: false, contrast: false, voice: false };
 
+const initialIndex = playerIndex();
+let playerId = initialIndex.players.some(player => player.id === initialIndex.selected) ?
+  initialIndex.selected : initialIndex.players[0].id;
 let save = load();
 let screen = "title";
 let previousScreen = "title";
@@ -16,21 +18,18 @@ let hubNote = "";
 let storageAvailable = true;
 
 function load() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(saveKey));
-    if (raw?.version === 1) return { daily: null, found: [], ...raw };
-  } catch {
-    // Storage can be restricted by the browser, so the current play session can still run.
+  const raw = playerSave(playerId);
+  const fresh = { version: 1, started: false, done: [], errors: {}, run: null, daily: null, dailyDays: [], found: [] };
+  const data = { ...fresh, ...(raw?.version === 1 ? raw : {}) };
+  data.settings = { ...settingsDefaults, ...data.settings };
+  if (data.daily?.done && !data.dailyDays.includes(data.daily.date)) {
+    data.dailyDays = [...data.dailyDays, data.daily.date];
   }
-  return { version: 1, started: false, done: [], errors: {}, settings: { ...settingsDefaults }, run: null, daily: null, found: [] };
+  return data;
 }
 
 function persist() {
-  try {
-    localStorage.setItem(saveKey, JSON.stringify(save));
-  } catch {
-    storageAvailable = false;
-  }
+  storageAvailable = writeStorage(playerSaveKey(playerId), save);
 }
 
 function escapeText(text) {
@@ -123,12 +122,18 @@ function mapMarkup(mode = "view", area = "village") {
   </div>`;
 }
 
+function playerBadge() {
+  const player = currentPlayer();
+  return `<span aria-hidden="true">${player.icon}</span> <span>${escapeText(player.name)}</span>`;
+}
+
 function titlePage() {
   return `<div class="title-layout">
     <section class="title-copy">
       <span class="title-kicker"><span aria-hidden="true">✦</span> 点字であそぶ、まちのゲーム</span>
       <h1>てんてん<br><span>郵便局</span></h1>
       <p>てんを よんで、てがみを とどけよう。<br>まちの ひとたちが、きみを まっているよ。</p>
+      <div class="title-player">${button(playerBadge() + '<span class="player-switch">きりかえ</span>', "players", "", "paper")}</div>
       <div class="title-actions">
         ${save.started ? button("つづきから", "continue", "", "primary") : button("はじめる", "start", "", "primary") + button("つづきから", "continue", "", "quiet", "disabled")}
         ${button("点字図鑑", "book", "", "paper")}
@@ -301,8 +306,8 @@ function quizMarkup(cells, quiz, title) {
         ${!answered && !guided ? `<details class="ref-help"><summary>もじの いちらん</summary>${lessonCards([...new Set(cells.map(c => c.kana).join("") + answerChoices(cells, index).join(""))].sort((a,b) => Object.keys(KANA_POINTS).indexOf(a) - Object.keys(KANA_POINTS).indexOf(b)).join(""))}</details>` : ""}
       </div>
     </div>
-    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : screen === "daily" ? "地図で とどける" : save.run.stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
-      screen === "review" ? "review-end" : screen === "daily" ? "daily-map" : "quiz-next", "", "primary") :
+    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : screen === "daily" ? (save.daily.stage === "cargo" ? "にもつを えらぶ" : dailyMission().cargo ? "にもつの てがみを よむ" : "地図で とどける") : save.run.stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
+      screen === "review" ? "review-end" : screen === "daily" ? "daily-next" : "quiz-next", "", "primary") :
       answered ? button("つぎの マスを よむ", "next-unsolved", "", "primary") : ""}</div>
   </section>`;
 }
@@ -378,11 +383,12 @@ function aboutPage() {
   </section>`);
 }
 
-const views = { daily: dailyPage, maker: makerPage, hunt: huntPage, title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
+const views = { players: playersPage, "player-form": playerFormPage, daily: dailyPage, maker: makerPage, hunt: huntPage, title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
 
 function render(focus = "", keepScroll = false) {
   document.documentElement.classList.toggle("high-contrast", save.settings.contrast);
   document.documentElement.classList.toggle("large-text", save.settings.large);
+  document.querySelector("#player-menu").innerHTML = playerBadge();
   main.innerHTML = views[screen]();
   if (focus) {
     const target = main.querySelector(focus) || main;
@@ -409,7 +415,7 @@ function show(target) {
 }
 
 function openReference(target) {
-  if (!["book", "settings", "about"].includes(screen)) previousScreen = screen;
+  if (!["book", "settings", "about", "players", "player-form"].includes(screen)) previousScreen = screen;
   show(target);
 }
 
@@ -441,7 +447,7 @@ function visitPlace(id, fromList = false) {
 }
 
 function quizCells() {
-  return screen === "review" ? review.cells : screen === "daily" ? dailyMission().address : activeCells();
+  return screen === "review" ? review.cells : screen === "daily" ? dailyCells() : activeCells();
 }
 
 function gotoCell(index) {
@@ -585,6 +591,11 @@ const actions = {
   hub: () => show("hub"),
   book: () => openReference("book"),
   settings: () => openReference("settings"),
+  players: () => openReference("players"),
+  "player-select": selectPlayer,
+  "player-add": () => openPlayerForm(false),
+  "player-edit": () => openPlayerForm(true),
+  "player-form-back": () => show("players"),
   about: () => openReference("about"),
   back: () => show(previousScreen),
   mission: startMission,
@@ -641,6 +652,9 @@ document.addEventListener("submit", event => {
   if (event.target.id === "answer-form") {
     event.preventDefault();
     answer(new FormData(event.target).get("kana"));
+  } else if (event.target.id === "player-form") {
+    event.preventDefault();
+    applyPlayerForm(event.target);
   } else if (event.target.id === "letter-form") {
     event.preventDefault();
     prepareLetter(new FormData(event.target).get("secret"));

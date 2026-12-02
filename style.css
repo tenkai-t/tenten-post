@@ -288,3 +288,29 @@ button.pin:hover .pin-label { background: #fbecbd; }
 .activity small { color: var(--muted); font-weight: 500; }
 .activity-panel > p { margin-top: .8rem; }
 @media (max-width: 680px) { .activity-grid { grid-template-columns: 1fr; } .activity { min-height: 64px; } }
+
+.title-player { margin-top: 1rem; }
+.title-player .btn { min-height: 44px; display: inline-flex; align-items: center; gap: .4rem; }
+.player-switch { color: var(--green); font-weight: 700; margin-inline-start: .45rem; }
+#player-menu { min-width: 44px; max-width: 9rem; display: flex; gap: .35rem; align-items: center; }
+#player-menu span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: .65rem; margin-top: 1rem; }
+.player-card { display: flex; align-items: center; gap: .6rem; text-align: start; overflow-wrap: anywhere; min-height: 66px; }
+.player-card[aria-pressed="true"] { border: 2px solid var(--green); }
+.player-icon { font-size: 1.45rem; }
+.player-card small { display: block; color: var(--muted); margin-top: .2rem; }
+.player-name { display: block; width: min(100%, 340px); min-height: 46px; margin-top: .35rem; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: .4rem .6rem; }
+#player-form { margin-top: 1rem; }
+.player-icons { border: 0; padding: 0; margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: .45rem; }
+.player-icons legend { margin-bottom: .4rem; }
+.player-icons label { display: inline-flex; align-items: center; gap: .2rem; min-width: 56px; min-height: 44px; padding: .25rem; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+.player-icons label:has(:checked) { border: 2px solid var(--green); background: var(--soft); }
+.player-icons input { accent-color: var(--green); }
+@media (max-width: 520px) {
+  #player-menu { justify-content: center; gap: 0; }
+  #player-menu span:last-child { display: none; }
+  .topbar nav button { padding-inline: .35rem; }
+}
+@media (max-width: 370px) {
+  .top-inner { flex-wrap: wrap; min-height: 0; row-gap: 0; }
+}

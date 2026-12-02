@@ -1,9 +1,16 @@
 "use strict";
 
-let letter = { stage: "intro", secret: "", draft: [], written: [], feedback: "" };
+const LETTER_EXAMPLES = ["ねこ", "はな", "ぱん", "ありがとう", "ひみつ"];
+
+function blankLetter() {
+  return { stage: "intro", secret: "", draft: [], written: [], feedback: "" };
+}
+
+let letter = blankLetter();
 let huntArea = "village";
 let huntSpot = "";
 let huntFeedback = "";
+let huntHint = false;
 
 function readingCells(unit, variant, highlight = false) {
   const cells = unit.cells || [unit.points];
@@ -77,7 +84,7 @@ function openDaily() {
     const today = new Date();
     const offset = Math.floor(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86400000) % ranked.length;
     const ordered = [...ranked.slice(offset), ...ranked.slice(0, offset)];
-    const score = m => m.address.reduce((total, cell) => total + (save.errors[cell.kana] || 0), 0);
+    const score = m => [...m.address, ...(m.cargo || [])].reduce((total, cell) => total + (save.errors[cell.kana] || 0), 0);
     const pick = ordered.sort((a, b) => score(b) - score(a))[0];
     save.daily = { date, missionId: pick.id, stage: "read", quiz: blankQuiz(pick.address), done: false, feedback: "" };
     persist();
@@ -94,9 +101,14 @@ function dailyPage() {
   const m = dailyMission();
   let body;
   if (daily.done) {
-    body = `<section class="panel"><h2>きょうの 配達は おしまい</h2><p>「${PLACES[m.place].name}」へ とどけたよ。また あした、てがみを とどけよう。</p></section>`;
-  } else if (daily.stage === "read") {
-    body = quizMarkup(m.address, daily.quiz, "きょうの あてさきを よもう");
+    body = `<section class="panel"><h2>きょうの 配達は おしまい</h2><p>「${PLACES[m.place].name}」へ とどけたよ。また あした、てがみを とどけよう。</p>
+      <p>これまでに 配達できた 日は <strong>${save.dailyDays.length}日</strong>。</p></section>`;
+  } else if (daily.stage === "read" || daily.stage === "cargo") {
+    body = quizMarkup(dailyCells(), daily.quiz, daily.stage === "cargo" ? "にもつの なまえを よもう" : "きょうの あてさきを よもう");
+  } else if (daily.stage === "choose") {
+    body = `<section class="panel"><h2>どの にもつを はこぶ？</h2><p>てがみに「${m.cargo.map(unit => unit.kana).join("")}」と かいてあったよ。</p>
+      <div class="controls">${m.choices.map(item => button(item, "daily-cargo", item, "paper")).join("")}</div>
+      ${daily.feedback ? `<p class="notice">${daily.feedback}</p>` : ""}</section>`;
   } else {
     body = `<section class="map-panel choice-map"><h2>「${PLACES[m.place].name}」へ とどけよう</h2>
       ${mapMarkup("daily", districtOf(PLACES[m.place]))}
@@ -108,6 +120,38 @@ function dailyPage() {
   return activityShell("きょうの 配達", body);
 }
 
+function dailyCells() {
+  return save.daily.stage === "cargo" ? dailyMission().cargo : dailyMission().address;
+}
+
+function advanceDaily() {
+  const daily = save.daily;
+  const m = dailyMission();
+  if (daily.stage === "read" && m.cargo) {
+    daily.stage = "cargo";
+    daily.quiz = blankQuiz(m.cargo);
+  } else {
+    daily.stage = daily.stage === "cargo" ? "choose" : "map";
+  }
+  persist();
+  render(".panel h2, .choice-map h2");
+}
+
+function chooseDailyCargo(value) {
+  const daily = save.daily;
+  if (dailyMission().cargo.map(unit => unit.kana).join("") === value) {
+    daily.stage = "map";
+    daily.feedback = "";
+    persist();
+    render(".choice-map h2");
+    return;
+  }
+  daily.feedback = "てがみの ことばと くらべてみよう。";
+  persist();
+  render(`[data-action="daily-cargo"][data-value="${value}"]`, true);
+  say(daily.feedback);
+}
+
 function chooseDailyPlace(id, control) {
   if (id !== dailyMission().place) {
     save.daily.feedback = "あてさきと 地図の なまえを くらべてみよう。";
@@ -117,6 +161,7 @@ function chooseDailyPlace(id, control) {
     return;
   }
   save.daily.done = true;
+  if (!save.dailyDays.includes(save.daily.date)) save.dailyDays.push(save.daily.date);
   persist();
   show("daily");
   say("きょうの 配達が おわったよ。");
@@ -124,14 +169,19 @@ function chooseDailyPlace(id, control) {
 
 function prepareLetter(value) {
   const secret = normalizeKana(value);
-  if (!secret || [...secret].length > 6 || [...secret].some(kana => !KANA_POINTS[kana])) {
-    letter.feedback = "ひらがなで 1〜6もじ いれてね。「が」や「っ」の ない ことばを つかおう。";
+  if (!secret || [...secret].length > 6 || [...secret].some(kana => !KANA_POINTS[kana] && !EXTRA_KANA[kana])) {
+    letter.feedback = "ひらがなで 1〜6もじ いれてね。基本の かなと、ぱ・ば・ぶ・び・ぎが つかえるよ。";
     render("#letter-secret", true);
     say(letter.feedback);
     return;
   }
   letter = { stage: "write", secret, draft: [], written: [], feedback: "" };
   render(".panel h2");
+}
+
+function letterTargets() {
+  return word(letter.secret).flatMap(unit =>
+    unit.cells.map((points, index) => ({ kana: unit.kana, points, index, count: unit.cells.length })));
 }
 
 function makerPage() {
@@ -143,17 +193,20 @@ function makerPage() {
       <p>「ねこ」や「ありがとう」のような 1〜6もじの ことば。おくる人だけが 入力してね。</p>
       <form id="letter-form"><label for="letter-secret">おくる ことば</label>
         <div class="form-line"><input id="letter-secret" name="secret" maxlength="12" autocomplete="off" spellcheck="false">
-        <button class="btn primary" type="submit">点字を うつ</button></div></form>${notice}</section>`;
+        <button class="btn primary" type="submit">点字を うつ</button></div></form>
+      <div class="controls" role="group" aria-label="ことばの れい">${LETTER_EXAMPLES.map(example =>
+        button(example, "letter-example", example, "paper")).join("")}</div>${notice}</section>`;
   } else if (stage === "write") {
-    const target = secret[written.length];
+    const targets = letterTargets();
+    const target = targets[written.length];
     body = `<section class="panel"><h2>6つの 点で 手紙を つくろう</h2>
-      <p>おくる ことばは「${escapeText(secret)}」。</p>
+      <p>おくる ことばは「${escapeText(secret)}」。${written.length} / ${targets.length} マス</p>
       <div class="reply-strip">${written.map(points => `<div>${braille(points, "mini")}</div>`).join("")}</div>
-      ${target ? `<p id="letter-target">いま うつ もじは「<strong>${target}</strong>」</p>
+      ${target ? `<p id="letter-target">いま うつ もじは「<strong>${target.kana}</strong>」${target.count > 1 ? `の ${target.index + 1}マスめ` : ""}</p>
         <div class="entry-grid" role="group" aria-labelledby="letter-target">${rows.map(point =>
           button(point, "letter-point", point, draft.includes(point) ? "point raised" : "point",
             `aria-label="${point}の点" aria-pressed="${draft.includes(point)}"`)).join("")}</div>
-        <details class="ref-help"><summary>この もじの かたち</summary>${lessonCards(target)}</details>`
+        <details class="ref-help"><summary>この もじの かたち</summary>${braille(target.points, "mini")} ${dotsText(target.points)}</details>`
       : "<p>手紙を とじて、よむ人に 端末を わたそう。</p>"}
       ${notice}
       <div class="controls">${target ? button("1マス けってい", "letter-commit", "", "primary") : button("手紙を とじる", "letter-pass", "", "primary")}
@@ -188,7 +241,7 @@ function checkLetter(value) {
 }
 
 function commitLetter() {
-  const points = KANA_POINTS[letter.secret[letter.written.length]];
+  const { points } = letterTargets()[letter.written.length];
   if (dotsText(letter.draft) !== dotsText(points)) {
     letter.feedback = "この もじの 点を もういちど たしかめよう。";
     render('[data-action="letter-commit"]', true);
@@ -204,6 +257,9 @@ function commitLetter() {
 function huntPage() {
   let body = `<section class="map-panel"><h2>地図で 点字を さがそう</h2>
     <p>しるしの ある ばしょを しらべてね。はっけん ${save.found.length} / ${Object.keys(FIND_SPOTS).length}</p>
+    ${save.found.length === Object.keys(FIND_SPOTS).length ? '<p class="notice">まちの 点字を ぜんぶ みつけたね！</p>' : ""}
+    ${save.found.length ? `<details class="ref-help"><summary>みつけた 点字の きろく</summary>
+      <ul>${save.found.map(id => `<li>${PLACES[id].name} · ${FIND_SPOTS[id].word}</li>`).join("")}</ul></details>` : ""}
     ${districtTabs("hunt-district", huntArea)}${mapMarkup("hunt", huntArea)}
     <div class="place-list" role="group" aria-label="さがす ばしょ">${Object.keys(FIND_SPOTS)
       .filter(id => placeOpen(PLACES[id]) && districtOf(PLACES[id]) === huntArea)
@@ -216,8 +272,10 @@ function huntPage() {
       <div class="word-cells">${word(spot.word).map(unit => readingCells(unit, "large")).join("")}</div>
       ${found ? `<p class="notice">「${spot.word}」を はっけん！</p>` : `<div class="controls">${spot.options.map(option =>
         button(option, "spot-answer", option, "paper")).join("")}</div>`}
+      ${!found && huntHint ? `<p class="notice">さいしょの もじは、${readingDots(word(spot.word)[0])}。点字図鑑で くらべてみよう。</p>` : ""}
       ${huntFeedback ? `<p class="notice">${huntFeedback}</p>` : ""}
-      <div class="controls">${button("地図へ もどる", "hunt-map", "", "primary")}</div></section>`;
+      <div class="controls">${button("地図へ もどる", "hunt-map", "", "primary")}
+      ${found ? "" : button("さいしょの 点を たしかめる", "hunt-hint", "", "paper")}</div></section>`;
   }
   return activityShell("まちの 点字さがし", body);
 }
@@ -235,20 +293,29 @@ const activityActions = {
     }
   },
   daily: openDaily,
-  "daily-map": () => { save.daily.stage = "map"; persist(); render(".choice-map h2"); },
+  "daily-next": advanceDaily,
+  "daily-cargo": chooseDailyCargo,
   "daily-pick": chooseDailyPlace,
   maker: () => show("maker"),
+  "letter-example": prepareLetter,
   "letter-point": (value, control) => togglePoint(control, Number(value), letter.draft),
   "letter-commit": commitLetter,
   "letter-back": () => { letter.draft = letter.written.pop(); letter.feedback = ""; render('[data-action="letter-point"]', true); },
   "letter-pass": () => { letter.stage = "pass"; render(".panel h2"); },
   "letter-open": () => { letter.stage = "read"; render(".panel h2"); },
   "letter-reveal": () => { letter.stage = "revealed"; render(".panel h2"); },
-  "letter-reset": () => { letter = { stage: "intro", secret: "", draft: [], written: [], feedback: "" }; render("#letter-secret"); },
+  "letter-reset": () => { letter = blankLetter(); render("#letter-secret"); },
   hunt: () => { huntSpot = ""; huntFeedback = ""; show("hunt"); },
   "hunt-district": value => { huntArea = value; render('[data-action="hunt-district"][aria-pressed="true"]', true); },
   "hunt-map": () => { huntSpot = ""; huntFeedback = ""; render(".map-panel h2"); },
-  spot: id => { huntSpot = id; huntFeedback = ""; render(".panel h2"); },
+  spot: id => { huntSpot = id; huntFeedback = ""; huntHint = false; render(".panel h2"); },
+  "hunt-hint": () => {
+    huntHint = true;
+    render('[data-action="hunt-hint"]', true);
+    const hint = readingDots(word(FIND_SPOTS[huntSpot].word)[0]);
+    say(hint);
+    speak(hint);
+  },
   "spot-answer": value => {
     if (value === FIND_SPOTS[huntSpot].word) {
       save.found.push(huntSpot);
