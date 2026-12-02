@@ -260,3 +260,31 @@ button.pin:hover .pin-label { background: #fbecbd; }
   .reply-work { grid-template-columns: 1fr; }
   .map-panel { padding: .75rem; }
 }
+
+.reading-cells, .word-cells { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: .4rem; }
+.word-cells { display: flex; justify-content: flex-start; margin: 1rem 0; }
+.reading-cells:has(> :nth-child(2)) .large { padding: .45rem; --dot-size: clamp(1.1rem, 3.9vw, 2.25rem); --dot-gap: .38rem; }
+.large-text .reading-cells:has(> :nth-child(2)) .large { --dot-size: clamp(1.25rem, 4.25vw, 2.75rem); }
+.cell-nav > .reading-cells { flex-wrap: nowrap; }
+.cell-nav > .btn { flex-shrink: 0; }
+.number-envelope { display: grid; place-items: center; margin: .8rem 0; padding: .8rem; border-radius: 13px; background: var(--soft); }
+.room-cards { max-width: 360px; }
+.room-doors, .activity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.room-doors > .btn { display: grid; justify-items: center; gap: .5rem; padding-inline: .2rem; }
+.door { width: 39px; height: 55px; border-radius: 18px 18px 4px 4px; border: 3px solid #72553d; background: #c88c68; position: relative; }
+.door::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff1bd; position: absolute; right: 4px; bottom: 19px; }
+.door-2 { background: #50869e; }
+.door-3 { background: #688b56; }
+.district-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.district-tabs [aria-pressed="true"] { border: 2px solid var(--green); }
+.station-map { background-color: #d8cba7; background-image: radial-gradient(ellipse at 15% 90%, #dae6a4, transparent 65%), repeating-linear-gradient(42deg,#f6edcf 0 2px,#e5d9b8 2px 18px); }
+.station-map .map-river { height: 17%; top: 8%; background: repeating-linear-gradient(90deg, #705a47 0 3px, #c3ab84 3px 13px); border: 6px double #65584f; border-radius: 0; transform: rotate(-7deg); }
+.station-map .bridge { display: none; }
+.market::before { content: ""; position: absolute; inset: 26% 13% 2%; background: #f5e6c6; border: 2px solid #85664c; border-radius: 4px; }
+.market::after { content: ""; position: absolute; inset: 14% 3% 47%; background: repeating-linear-gradient(90deg,#9e4737 0 7px,#f7e3ba 7px 14px); border-radius: 6px 6px 3px 3px; box-shadow: 0 3px #85664c; }
+.activity-panel { margin-top: 1.25rem; }
+.activity { display: grid; grid-template-columns: auto 1fr; gap: .2rem .55rem; align-items: center; text-align: start; min-height: 86px; }
+.activity span { grid-row: span 2; font-size: 1.55rem; }
+.activity small { color: var(--muted); font-weight: 500; }
+.activity-panel > p { margin-top: .8rem; }
+@media (max-width: 680px) { .activity-grid { grid-template-columns: 1fr; } .activity { min-height: 64px; } }

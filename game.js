@@ -10,6 +10,7 @@ let save = load();
 let screen = "title";
 let previousScreen = "title";
 let review = null;
+let district = "village";
 let placeNote = "";
 let hubNote = "";
 let storageAvailable = true;
@@ -17,11 +18,11 @@ let storageAvailable = true;
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(saveKey));
-    if (raw?.version === 1) return raw;
+    if (raw?.version === 1) return { daily: null, found: [], ...raw };
   } catch {
     // Storage can be restricted by the browser, so the current play session can still run.
   }
-  return { version: 1, started: false, done: [], errors: {}, settings: { ...settingsDefaults }, run: null };
+  return { version: 1, started: false, done: [], errors: {}, settings: { ...settingsDefaults }, run: null, daily: null, found: [] };
 }
 
 function persist() {
@@ -65,22 +66,32 @@ function braille(points, variant = "", highlight = 0) {
 }
 
 function lessonCards(chars) {
-  return `<div class="kana-grid">${[...chars].map(kana =>
-    `<div class="kana-card">${braille(KANA_POINTS[kana], "mini")}<strong>${kana}</strong></div>`
+  return `<div class="kana-grid">${word(chars).map(unit =>
+    `<div class="kana-card">${readingCells(unit, "mini")}<strong>${unit.kana}</strong></div>`
   ).join("")}</div>`;
 }
 
-function chapterDone() {
-  return save.done.length === MISSIONS.length;
+function finished(group) {
+  return group.every(m => save.done.includes(m.id));
 }
 
-function progress() {
-  const count = save.done.filter(id => id !== "first").length;
-  return `<div class="progress"><div><strong>第1章</strong><span>${count} / 6 通</span></div><progress value="${count}" max="6" aria-label="第1章の配達"></progress></div>`;
+function progress(m = null) {
+  const chapter = m ? (m.chapter === 2 || MARKET_MISSIONS.includes(m) ? 2 : 1) : finished(CHAPTER_ONE) ? 2 : 1;
+  const group = chapter === 2 ? STATION_MISSIONS : CHAPTER_ONE;
+  const count = group.filter(item => save.done.includes(item.id)).length;
+  return `<div class="progress"><div><strong>第${chapter}章</strong><span>${count} / ${group.length} 通</span></div><progress value="${count}" max="${group.length}" aria-label="第${chapter}章の配達"></progress></div>`;
 }
 
-function mapMarkup(mode = "view") {
-  const open = save.done.includes("lane");
+function districtOf(place) {
+  return place.district || "village";
+}
+
+function placeOpen(place) {
+  return (!place.north || save.done.includes("lane")) &&
+    (place.district !== "station" || finished(CHAPTER_ONE));
+}
+
+function mapMarkup(mode = "view", area = "village") {
   const flowering = save.done.includes("seeds");
   const decorations = [
     ["tree", 6, 39], ["tree small", 10, 57], ["tree", 31, 22], ["tree small", 34, 30],
@@ -89,16 +100,21 @@ function mapMarkup(mode = "view") {
     ["tree small", 7, 85], ["tree small", 56, 88], ["tree", 67, 86],
     ["clump", 8, 21], ["clump", 33, 57], ["clump", 59, 48], ["clump", 85, 58]
   ];
-  const pins = Object.entries(PLACES).map(([id, place]) => {
-    const locked = place.north && !open && mode !== "hero";
+  const pins = Object.entries(PLACES).filter(([, place]) => districtOf(place) === area).map(([id, place]) => {
+    const locked = !placeOpen(place) && mode !== "hero";
     const art = `<span aria-hidden="true" class="map-art ${place.art}"><i></i><b></b></span>`;
-    const flower = id === "flowers" && flowering ? '<span class="flowering" aria-hidden="true">✿ ✿ ✿</span>' : "";
-    const caption = `<span class="pin-label">${locked ? "とおれない" : place.name}</span>`;
+    const detail = id === "flowers" && flowering ? "✿ ✿ ✿" :
+      id === "bakery" && save.done.includes("market-flour") ? "🥖 🍞" :
+      id === "market" && save.done.includes("market-bread") ? "あさいち" : "";
+    const flower = detail ? `<span class="flowering" aria-hidden="true">${detail}</span>` : "";
+    const spot = FIND_SPOTS[id];
+    const caption = `<span class="pin-label">${locked ? "とおれない" : mode === "hunt" && spot ? (save.found.includes(id) ? "✓ " : "• ") + place.name : place.name}</span>`;
     const style = `--x:${place.x}%;--y:${place.y}%`;
     if (mode === "hero" || locked) return `<span class="pin ${locked ? "locked" : ""}" style="${style}">${art}${flower}${caption}</span>`;
-    return `<button class="pin" style="${style}" data-action="map-place" data-value="${id}" aria-label="${place.name}">${art}${flower}${caption}</button>`;
+    if (mode === "hunt" && !spot) return `<span class="pin" style="${style}">${art}${caption}</span>`;
+    return `<button class="pin" style="${style}" data-action="${mode === "hunt" ? "spot" : mode === "daily" ? "daily-pick" : "map-place"}" data-value="${id}" aria-label="${place.name}${mode === "hunt" && save.found.includes(id) ? "、はっけんずみ" : ""}">${art}${flower}${caption}</button>`;
   }).join("");
-  return `<div class="map ${mode === "hero" ? "hero-map" : ""}" ${mode === "hero" ? 'aria-hidden="true"' : ""}>
+  return `<div class="map ${area === "station" ? "station-map" : ""} ${mode === "hero" ? "hero-map" : ""}" ${mode === "hero" ? 'aria-hidden="true"' : ""}>
     <div class="map-river" aria-hidden="true"></div><div class="road road-one"></div><div class="road road-two"></div><div class="road road-three"></div>
     <div aria-hidden="true" class="bridge"></div>
     ${decorations.map(([type, x, y]) => `<span aria-hidden="true" class="decoration ${type}" style="--x:${x}%;--y:${y}%"></span>`).join("")}
@@ -138,9 +154,9 @@ function dueKana() {
 
 function hubPage() {
   const pending = MISSIONS.find(m => !save.done.includes(m.id));
-  const completed = chapterDone();
+  const completed = !pending;
   return `<div class="hub">
-    <div class="page-head"><div><p class="eyebrow">まちの ゆうびんきょく</p><h1>${completed ? "第1章 クリア！" : "はいたつに いこう"}</h1></div>${progress()}</div>
+    <div class="page-head"><div><p class="eyebrow">まちの ゆうびんきょく</p><h1>${completed ? "あさいちの はいたつ クリア！" : pending.chapter === 2 ? "駅前通りの 配達" : MARKET_MISSIONS.includes(pending) ? "あさいちの はいたつ" : "はいたつに いこう"}</h1></div>${progress()}</div>
     ${storageAvailable ? "" : '<p class="notice">この ブラウザでは つづきが ほぞんできません。</p>'}
     <div class="town-layout">
       <section class="panel job-panel">
@@ -148,14 +164,15 @@ function hubPage() {
         ${hubNote ? `<p class="notice">${hubNote}</p>` : ""}
         ${pending ? `<div class="job"><span class="job-icon" aria-hidden="true">✉</span><div><strong>${pending.title}</strong><p>${save.run ? "とちゅうの はいたつ" : pending.id === "first" ? "あんないつき" : "あたらしい いらい"}</p></div></div>
         ${button(save.run ? "はいたつに もどる" : "ふうとうを ひらく", "mission", pending.id, "primary wide")}`
-        : "<p>はじめての 1通と、第1章の 6通。まちの みんなに てがみが とどいたよ。</p>"}
+        : "<p>ふたつの 通りと あさいちの はいたつを おえたよ。</p>"}
         <h3>れんしゅう</h3>
         ${button(dueKana().length ? `ふくしゅう（${dueKana().length}文字）` : "点字の れんしゅう", "review", "", "paper wide")}
         <details class="history"><summary>はいたつの きろく</summary><ol>${MISSIONS.map(m =>
           `<li>${save.done.includes(m.id) ? "おとどけずみ" : m === pending ? "つぎの いらい" : "これから"} · ${m.title}</li>`).join("")}</ol></details>
       </section>
-      <section class="map-panel"><h2>まちの 地図</h2>${mapMarkup()}${placeNote ? `<p class="notice">${placeNote}</p>` : ""}</section>
+      <section class="map-panel"><h2>まちの 地図</h2>${districtTabs("district")}${mapMarkup("view", district)}${placeNote ? `<p class="notice">${placeNote}</p>` : ""}</section>
     </div>
+    ${activityMenu()}
     <section class="panel album"><h2>おもいで アルバム</h2>${memoryGrid()}</section>
   </div>`;
 }
@@ -169,7 +186,7 @@ function activeCells() {
 }
 
 function activeQuiz() {
-  return screen === "review" ? review : save.run.quiz;
+  return screen === "review" ? review : screen === "daily" ? save.daily.quiz : save.run.quiz;
 }
 
 function blankQuiz(cells) {
@@ -190,7 +207,7 @@ function missionPage() {
   const m = mission();
   const run = save.run;
   const steps = [["lesson", "まなぶ"], ["read", "よむ"], ...(m.cargo ? [["cargo", "えらぶ"], ["choose", "えらぶ"]] : []),
-    ["map", "とどける"], ["visit", "とどける"], ...(m.reply ? [["reply", "へんじ"]] : [])];
+    ["map", "とどける"], ...(m.room ? [["room", "ばんごう"]] : []), ["visit", "とどける"], ...(m.reply ? [["reply", "へんじ"]] : [])];
   const stepName = steps.find(([stage]) => stage === run.stage)[1];
   const names = [...new Set(steps.map(([, name]) => name))];
   const bodies = {
@@ -198,6 +215,7 @@ function missionPage() {
       <h2>てんの かたちを みよう</h2><p>${m.tip}</p>
       ${m.id === "first" ? `<div class="orientation"><div class="point-numbers" role="img" aria-label="左は上から1、2、3。右は上から4、5、6。">${rows.map(n => `<span aria-hidden="true">${n}</span>`).join("")}</div><p>つぶの ような まるが、てんの ある ところ。くぼんだ まるは、てんの ない ところだよ。</p></div>` : ""}
       ${lessonCards(m.lesson)}
+      ${m.room ? numberCards() : ""}
       <div class="controls">${button("てがみを よむ", "step", "read", "primary")}</div>
     </section>`,
     read: () => quizMarkup(m.address, save.run.quiz, "あてさきを よもう"),
@@ -207,18 +225,19 @@ function missionPage() {
       <div class="controls">${m.choices.map(c => button(c, "cargo-choice", c, "paper")).join("")}</div>
       ${run.quiz.feedback ? `<p class="notice">${run.quiz.feedback}</p>` : ""}</section>`,
     map: () => `<section class="map-panel choice-map"><h2>「${PLACES[m.place].name}」に とどけよう</h2>
-      ${mapMarkup("deliver")}<div class="place-list" role="group" aria-label="地図の ばしょ">${Object.entries(PLACES)
-        .filter(([, p]) => !p.north || save.done.includes("lane"))
+      ${mapMarkup("deliver", districtOf(PLACES[m.place]))}<div class="place-list" role="group" aria-label="地図の ばしょ">${Object.entries(PLACES)
+        .filter(([, p]) => placeOpen(p) && districtOf(p) === districtOf(PLACES[m.place]))
         .map(([id, p]) => button(`<span aria-hidden="true">${p.icon}</span> ${p.name}`, "map-place", id, "paper")).join("")}</div>
       ${placeNote ? `<p class="notice">${placeNote}</p>` : ""}</section>`,
+    room: () => roomMarkup(m, run),
     visit: () => `<section class="panel visit"><div class="visit-icon" aria-hidden="true">${PLACES[m.place].icon}</div>
       <h2>${m.person}</h2><p class="speech">${m.message}</p><div class="controls">${m.reply
         ? button("へんじを つくる", "step", "reply", "primary")
         : button("はいたつ おしまい", "finish", "", "primary")}</div></section>`,
     reply: () => replyMarkup(m)
   };
-  return `<div class="mission-shell"><div class="mission-top">${button("ゆうびんきょく", "hub", "", "quiet")}${progress()}</div>
-    <div class="mission-head"><p class="eyebrow">${m.id === "first" ? "はじめての いらい" : "第1章の いらい"}</p><h1>${m.title}</h1>
+  return `<div class="mission-shell"><div class="mission-top">${button("ゆうびんきょく", "hub", "", "quiet")}${progress(m)}</div>
+    <div class="mission-head"><p class="eyebrow">${m.id === "first" ? "はじめての いらい" : m.chapter === 2 ? "第2章の いらい" : MARKET_MISSIONS.includes(m) ? "あさいちの いらい" : "第1章の いらい"}</p><h1>${m.title}</h1>
     <ol class="steps">${names.map((name, index) => `<li ${name === stepName ? 'aria-current="step"' : ""}><span>${index + 1}</span>${name}</li>`).join("")}</ol></div>
     ${bodies[run.stage]()}
   </div>`;
@@ -226,10 +245,17 @@ function missionPage() {
 
 function answerChoices(cells, index) {
   const answer = cells[index].kana;
-  const pool = screen === "review" ? Object.keys(KANA_POINTS).join("") :
-    MISSIONS.slice(0, MISSIONS.indexOf(mission()) + 1).map(m => m.lesson).join("");
+  const m = screen === "mission" ? mission() : null;
+  const completed = MISSIONS.filter(item => save.done.includes(item.id));
+  const learned = completed.map(item => item.lesson).join("") + (m?.lesson || "");
+  const pool = m?.id === "first" ? m.lesson : screen === "review" ?
+    Object.keys(KANA_POINTS).join("") + Object.keys(EXTRA_KANA).join("") : learned;
   const points = cells[index].points;
-  const distance = kana => rows.filter(point => points.includes(point) !== KANA_POINTS[kana].includes(point)).length;
+  const distance = kana => {
+    const parts = EXTRA_KANA[kana] || [KANA_POINTS[kana]];
+    return Math.abs(parts.length - (cells[index].cells?.length || 1)) +
+      rows.filter(point => points.includes(point) !== parts.at(-1).includes(point)).length;
+  };
   const other = [...new Set(pool)].filter(c => c !== answer)
     .sort((a, b) => distance(a) - distance(b)).slice(0, 3);
   other.splice((answer.codePointAt(0) + index) % (other.length + 1), 0, answer);
@@ -238,21 +264,27 @@ function answerChoices(cells, index) {
 
 function quizMarkup(cells, quiz, title) {
   const { index, solved, hints, feedback } = quiz;
-  const { kana, points } = cells[index];
+  const unit = cells[index];
+  const { kana } = unit;
+  const totalCells = cells.reduce((total, cell) => total + (cell.cells?.length || 1), 0);
+  const positionLabel = i => {
+    const first = cells.slice(0, i).reduce((total, cell) => total + (cell.cells?.length || 1), 0) + 1;
+    return cells[i].cells?.length === 2 ? `${first}–${first + 1}` : first;
+  };
   const hint = hints[index];
   const complete = solved.length === cells.length;
   const answered = solved.includes(index);
   const guided = screen === "mission" && save.run.id === "first";
   const free = save.settings.mode === "free" && !guided;
   return `<section class="panel quiz">
-    <div class="quiz-head"><h2>${title}</h2><span class="counter">${index + 1} / ${cells.length} マス</span></div>
+    <div class="quiz-head"><h2>${title}</h2><span class="counter">${positionLabel(index)} / ${totalCells} マス</span></div>
     <div class="quiz-body">
       <div class="braille-board">
         <div class="cell-nav">${button("まえ", "quiz-nav", index - 1, "paper", index === 0 ? "disabled" : "")}
-          ${braille(points, "large", hint === 2 ? points[0] : 0)}
+          ${readingCells(unit, "large", hint === 2)}
           ${button("つぎ", "quiz-nav", index + 1, "paper", index === cells.length - 1 ? "disabled" : "")}</div>
-        <div class="cell-strip" aria-label="マスを えらぶ">${cells.map((cell, i) => button(solved.includes(i) ? cell.kana : String(i + 1),
-          "quiz-nav", i, "paper", `aria-label="${i + 1}マスめ${solved.includes(i) ? "、" + cell.kana : ""}" ${i === index ? 'aria-current="true"' : ""}`)).join("")}</div>
+        <div class="cell-strip" aria-label="マスを えらぶ">${cells.map((cell, i) => button(solved.includes(i) ? cell.kana : String(positionLabel(i)),
+          "quiz-nav", i, "paper", `aria-label="${positionLabel(i)}マスめ${solved.includes(i) ? "、" + cell.kana : ""}" ${i === index ? 'aria-current="true"' : ""}`)).join("")}</div>
         ${save.settings.voice ? button("点の ばんごうを きく", "read-dots", "", "quiet") : ""}
       </div>
       <div class="answers">
@@ -264,13 +296,13 @@ function quizMarkup(cells, quiz, title) {
         ${feedback ? `<p class="notice">${feedback}</p>` : ""}
         ${!answered ? button("ヒント", "quiz-hint", "", "quiet") : ""}
         ${!answered && guided && hint < 2 ? `<details class="ref-help"><summary>さっきの かたちを みる</summary>${lessonCards("はなや")}</details>` : ""}
-        ${!answered && hint === 2 ? `<p>ひかっている てんも、よく みてみよう。 ${dotsText(points)}</p>` : ""}
-        ${!answered && hint >= 3 ? `<div class="answer-help">${braille(points, "mini")}<p>この かたちは「<strong>${kana}</strong>」。まねして こたえよう。</p></div>` : ""}
+        ${!answered && hint === 2 ? `<p>ひかっている てんも、よく みてみよう。 ${readingDots(unit)}</p>` : ""}
+        ${!answered && hint >= 3 ? `<div class="answer-help">${readingCells(unit, "mini")}<p>この かたちは「<strong>${kana}</strong>」。まねして こたえよう。</p></div>` : ""}
         ${!answered && !guided ? `<details class="ref-help"><summary>もじの いちらん</summary>${lessonCards([...new Set(cells.map(c => c.kana).join("") + answerChoices(cells, index).join(""))].sort((a,b) => Object.keys(KANA_POINTS).indexOf(a) - Object.keys(KANA_POINTS).indexOf(b)).join(""))}</details>` : ""}
       </div>
     </div>
-    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : save.run.stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
-      screen === "review" ? "review-end" : "quiz-next", "", "primary") :
+    <div class="controls">${complete ? button(screen === "review" ? "れんしゅう おしまい" : screen === "daily" ? "地図で とどける" : save.run.stage === "cargo" ? "にもつを えらぶ" : "よんだ ことばを つかう",
+      screen === "review" ? "review-end" : screen === "daily" ? "daily-map" : "quiz-next", "", "primary") :
       answered ? button("つぎの マスを よむ", "next-unsolved", "", "primary") : ""}</div>
   </section>`;
 }
@@ -316,9 +348,11 @@ function subpage(title, body) {
 
 function bookPage() {
   const learned = new Set(MISSIONS.filter(m => save.done.includes(m.id) || save.run?.id === m.id)
-    .flatMap(m => [...m.lesson]));
+    .flatMap(m => [...m.lesson].filter(kana => kana in KANA_POINTS)));
   return subpage("点字図鑑", `<section class="panel"><p>たて3つ、よこ2つで 1マス。左は 1・2・3、右は 4・5・6。<br>「${learned.size} / 46 もじ」は、いらいで であった もじの かずだよ。</p>
-    ${ROWS.map(([name, chars]) => `<section class="book-row"><h2>${name}</h2>${lessonCards(chars)}</section>`).join("")}</section>`);
+    ${ROWS.map(([name, chars]) => `<section class="book-row"><h2>${name}</h2>${lessonCards(chars)}</section>`).join("")}
+    <section class="book-row"><h2>にごる 音・まるの つく 音</h2>${lessonCards(Object.keys(EXTRA_KANA).join(""))}</section>
+    <section class="book-row"><h2>部屋の ばんごう</h2>${numberCards()}</section></section>`);
 }
 
 function settingsPage() {
@@ -344,7 +378,7 @@ function aboutPage() {
   </section>`);
 }
 
-const views = { title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
+const views = { daily: dailyPage, maker: makerPage, hunt: huntPage, title: titlePage, hub: hubPage, mission: missionPage, review: reviewPage, book: bookPage, settings: settingsPage, about: aboutPage };
 
 function render(focus = "", keepScroll = false) {
   document.documentElement.classList.toggle("high-contrast", save.settings.contrast);
@@ -387,7 +421,7 @@ function setStage(stage) {
   placeNote = "";
   render(".panel h2, .choice-map h2");
   if (stage === "visit") speak(mission().message);
-  if (stage === "read" || stage === "cargo") speak(dotsText(activeCells()[0].points));
+  if (stage === "read" || stage === "cargo") speak(readingDots(activeCells()[0]));
 }
 
 function visitPlace(id, fromList = false) {
@@ -397,7 +431,7 @@ function visitPlace(id, fromList = false) {
       ? "はなやの みせさきに、たくさん はなが さいているよ。"
       : `${place.name}を みつけたよ。`;
   } else if (id === mission().place) {
-    setStage("visit");
+    setStage(mission().room ? "room" : "visit");
     return;
   } else {
     placeNote = `ここは「${place.name}」。てがみの あてさきと くらべてみよう。`;
@@ -407,7 +441,7 @@ function visitPlace(id, fromList = false) {
 }
 
 function quizCells() {
-  return screen === "review" ? review.cells : activeCells();
+  return screen === "review" ? review.cells : screen === "daily" ? dailyMission().address : activeCells();
 }
 
 function gotoCell(index) {
@@ -416,10 +450,10 @@ function gotoCell(index) {
   if (!cells[index]) return;
   quiz.index = index;
   quiz.feedback = "";
-  if (save.run && screen === "mission") persist();
+  if (screen === "mission" || screen === "daily") persist();
   render(`.cell-strip [data-value="${index}"]`, true);
-  say(`${index + 1}マスめ、${dotsText(cells[index].points)}`);
-  speak(dotsText(cells[index].points));
+  say(readingDots(cells[index]));
+  speak(readingDots(cells[index]));
 }
 
 function recordMistake(kana) {
@@ -431,11 +465,11 @@ function answer(value) {
   const { index } = quiz;
   const { kana } = quizCells()[index];
   if (quiz.solved.includes(index)) return;
-  const normalized = value.trim().normalize("NFKC").replace(/[ァ-ヶ]/g, c => String.fromCodePoint(c.codePointAt(0) - 0x60));
+  const normalized = normalizeKana(value);
   if (normalized === kana) {
     quiz.solved.push(index);
     quiz.feedback = "";
-    if (screen === "review") delete save.errors[kana];
+    if (screen === "review" || screen === "daily") delete save.errors[kana];
     say(`「${kana}」が よめたね！`);
     speak(`こたえは、${kana}。`);
     persist();
@@ -459,7 +493,7 @@ function quizHint() {
   quiz.feedback = hint === 1 ? "うえから じゅんに、てんが ある ところを みよう。" : "";
   persist();
   render('[data-action="quiz-hint"]', true);
-  const cue = hint === 1 ? quiz.feedback : hint === 2 ? dotsText(cell.points) : `こたえは、${cell.kana}。`;
+  const cue = hint === 1 ? quiz.feedback : hint === 2 ? readingDots(cell) : `こたえは、${cell.kana}。`;
   say(cue);
   speak(cue);
 }
@@ -476,7 +510,8 @@ function finishMission() {
   save.done.push(m.id);
   save.run = null;
   persist();
-  hubNote = chapterDone() ? "おめでとう！ きみは まちの ゆうびんやさん。" :
+  hubNote = m.id === "woods" ? "第1章 クリア！ えきまえ通りが ひらいたよ。" :
+    m.id === "room-3" ? "第2章 クリア！ あさいちの れんぞく はいたつが とどいたよ。" :
     m.id === "lane" ? "あたらしい みちが ひらいたよ。にわと もりにも いける！" :
     `おとどけ かんりょう。「${m.memory}」が アルバムに ふえたよ。`;
   show("hub");
@@ -484,15 +519,13 @@ function finishMission() {
   speak(hubNote);
 }
 
-function togglePoint(control, point) {
-  const draft = save.run.draft;
+function togglePoint(control, point, draft) {
   const index = draft.indexOf(point);
   if (index < 0) draft.push(point);
   else draft.splice(index, 1);
-  save.run.draft.sort((a, b) => a - b);
+  draft.sort((a, b) => a - b);
   control.setAttribute("aria-pressed", String(index < 0));
   control.classList.toggle("raised", index < 0);
-  persist();
 }
 
 function commitReply() {
@@ -559,7 +592,7 @@ const actions = {
   "map-place": (value, control) => visitPlace(value, Boolean(control.closest(".place-list"))),
   "quiz-nav": value => gotoCell(Number(value)),
   "quiz-hint": quizHint,
-  "read-dots": () => speak(dotsText(quizCells()[activeQuiz().index].points)),
+  "read-dots": () => speak(readingDots(quizCells()[activeQuiz().index])),
   answer,
   "next-unsolved": () => gotoCell(quizCells().findIndex((_, i) => !activeQuiz().solved.includes(i))),
   "quiz-next": () => {
@@ -581,11 +614,15 @@ const actions = {
     hubNote = "ふくしゅうが おわったよ。";
     show("hub");
   },
-  "toggle-point": (value, control) => togglePoint(control, Number(value)),
+  "toggle-point": (value, control) => {
+    togglePoint(control, Number(value), save.run.draft);
+    persist();
+  },
   "reply-commit": commitReply,
   "reply-back": backReply,
   "reply-hint": replyHint,
-  finish: finishMission
+  finish: finishMission,
+  ...activityActions
 };
 
 document.addEventListener("click", event => {
@@ -597,13 +634,19 @@ document.addEventListener("input", event => {
   if (event.target.id !== "kana-input") return;
   const quiz = activeQuiz();
   quiz.values[quiz.index] = event.target.value;
-  if (screen === "mission") persist();
+  if (screen === "mission" || screen === "daily") persist();
 });
 
 document.addEventListener("submit", event => {
   if (event.target.id === "answer-form") {
     event.preventDefault();
     answer(new FormData(event.target).get("kana"));
+  } else if (event.target.id === "letter-form") {
+    event.preventDefault();
+    prepareLetter(new FormData(event.target).get("secret"));
+  } else if (event.target.id === "letter-answer-form") {
+    event.preventDefault();
+    checkLetter(new FormData(event.target).get("reading"));
   }
 });
 

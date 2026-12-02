@@ -1,0 +1,265 @@
+"use strict";
+
+let letter = { stage: "intro", secret: "", draft: [], written: [], feedback: "" };
+let huntArea = "village";
+let huntSpot = "";
+let huntFeedback = "";
+
+function readingCells(unit, variant, highlight = false) {
+  const cells = unit.cells || [unit.points];
+  return `<span class="reading-cells">${cells.map((points, i) =>
+    braille(points, variant, highlight && i === 0 ? points[0] : 0)).join("")}</span>`;
+}
+
+function readingDots(unit) {
+  return (unit.cells || [unit.points]).map(dotsText).join("、つぎの マスは ");
+}
+
+function normalizeKana(value) {
+  return value.trim().normalize("NFKC").replace(/[ァ-ヶ]/g, c => String.fromCodePoint(c.codePointAt(0) - 0x60));
+}
+
+function districtTabs(action, selected = district) {
+  if (!finished(CHAPTER_ONE)) return "";
+  return `<div class="district-tabs" role="group" aria-label="地図の エリア">${[
+    ["village", "ゆうびんきょく通り"], ["station", "えきまえ通り"]
+  ].map(([id, name]) => button(name, action, id, "paper", `aria-pressed="${id === selected}"`)).join("")}</div>`;
+}
+
+function numberUnit(number) {
+  return { cells: [NUMBER_SIGN, NUMBER_POINTS[number]] };
+}
+
+function numberCards() {
+  return `<div class="kana-grid room-cards">${Object.keys(NUMBER_POINTS).map(number =>
+    `<div class="kana-card">${readingCells(numberUnit(number), "mini")}<strong>${number}</strong></div>`
+  ).join("")}</div>`;
+}
+
+function roomMarkup(m, run) {
+  return `<section class="panel"><h2>どの とびらに とどける？</h2>
+    <p>ふうとうの ばんごうを よもう。</p>
+    <div class="number-envelope">${readingCells(numberUnit(m.room), "large")}</div>
+    <div class="room-doors">${Object.keys(NUMBER_POINTS).map(number =>
+      button(`<span class="door door-${number}" aria-hidden="true"></span>${number}ごうしつ`, "room-pick", number, "paper")).join("")}</div>
+    ${run.roomFeedback ? `<p class="notice">${run.roomFeedback}</p>` : ""}
+    <details class="ref-help"><summary>ばんごうの ヒント</summary><p>はじめの マスは 数符。つぎの マスと、したの かたちを くらべよう。</p>${numberCards()}</details>
+  </section>`;
+}
+
+function activityMenu() {
+  const unlocked = save.done.includes("first");
+  const daily = save.daily?.date === dayKey() ? save.daily : null;
+  return `<section class="panel activity-panel"><h2>ゆうびんきょくで あそぶ</h2>
+    <div class="activity-grid">
+      ${button(`<span aria-hidden="true">📬</span><strong>きょうの 配達</strong><small>${daily?.done ? "きょうは おとどけずみ" : daily ? "とちゅうから つづける" : "きょうの てがみを 1通 とどける"}</small>`, "daily", "", "paper activity", unlocked ? "" : "disabled")}
+      ${button('<span aria-hidden="true">✉</span><strong>点字の 手紙メーカー</strong><small>ふたりで ことばを おくりあう</small>', "maker", "", "paper activity")}
+      ${button('<span aria-hidden="true">🔎</span><strong>まちの 点字さがし</strong><small>あんないや ポストを しらべる</small>', "hunt", "", "paper activity")}
+    </div>${unlocked ? "" : "<p>はじめての はいたつを おえると、「きょうの 配達」が ひらくよ。</p>"}</section>`;
+}
+
+function activityShell(title, body) {
+  return `<div class="mission-shell"><div class="mission-top">${button("ゆうびんきょく", "hub", "", "quiet")}</div>
+    <div class="mission-head"><h1>${title}</h1></div>${body}</div>`;
+}
+
+function dayKey() {
+  const today = new Date();
+  return [today.getFullYear(), today.getMonth() + 1, today.getDate()].join("-");
+}
+
+function openDaily() {
+  if (!save.done.includes("first")) return;
+  const date = dayKey();
+  if (save.daily?.date !== date) {
+    const eligible = MISSIONS.filter(m => save.done.includes(m.id) && !m.room);
+    const ranked = [...new Map(eligible.map(m => [m.place, m])).values()];
+    const today = new Date();
+    const offset = Math.floor(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86400000) % ranked.length;
+    const ordered = [...ranked.slice(offset), ...ranked.slice(0, offset)];
+    const score = m => m.address.reduce((total, cell) => total + (save.errors[cell.kana] || 0), 0);
+    const pick = ordered.sort((a, b) => score(b) - score(a))[0];
+    save.daily = { date, missionId: pick.id, stage: "read", quiz: blankQuiz(pick.address), done: false, feedback: "" };
+    persist();
+  }
+  show("daily");
+}
+
+function dailyMission() {
+  return MISSIONS.find(m => m.id === save.daily?.missionId);
+}
+
+function dailyPage() {
+  const daily = save.daily;
+  const m = dailyMission();
+  let body;
+  if (daily.done) {
+    body = `<section class="panel"><h2>きょうの 配達は おしまい</h2><p>「${PLACES[m.place].name}」へ とどけたよ。また あした、てがみを とどけよう。</p></section>`;
+  } else if (daily.stage === "read") {
+    body = quizMarkup(m.address, daily.quiz, "きょうの あてさきを よもう");
+  } else {
+    body = `<section class="map-panel choice-map"><h2>「${PLACES[m.place].name}」へ とどけよう</h2>
+      ${mapMarkup("daily", districtOf(PLACES[m.place]))}
+      <div class="place-list" role="group" aria-label="地図の ばしょ">${Object.entries(PLACES)
+        .filter(([, place]) => placeOpen(place) && districtOf(place) === districtOf(PLACES[m.place]))
+        .map(([id, place]) => button(place.name, "daily-pick", id, "paper")).join("")}</div>
+      ${daily.feedback ? `<p class="notice">${daily.feedback}</p>` : ""}</section>`;
+  }
+  return activityShell("きょうの 配達", body);
+}
+
+function chooseDailyPlace(id, control) {
+  if (id !== dailyMission().place) {
+    save.daily.feedback = "あてさきと 地図の なまえを くらべてみよう。";
+    persist();
+    render(`${control.closest(".place-list") ? ".place-list" : ".map"} [data-value="${id}"]`, true);
+    say(save.daily.feedback);
+    return;
+  }
+  save.daily.done = true;
+  persist();
+  show("daily");
+  say("きょうの 配達が おわったよ。");
+}
+
+function prepareLetter(value) {
+  const secret = normalizeKana(value);
+  if (!secret || [...secret].length > 6 || [...secret].some(kana => !KANA_POINTS[kana])) {
+    letter.feedback = "ひらがなで 1〜6もじ いれてね。「が」や「っ」の ない ことばを つかおう。";
+    render("#letter-secret", true);
+    say(letter.feedback);
+    return;
+  }
+  letter = { stage: "write", secret, draft: [], written: [], feedback: "" };
+  render(".panel h2");
+}
+
+function makerPage() {
+  const { stage, secret, written, feedback, draft } = letter;
+  const notice = feedback ? `<p class="notice">${feedback}</p>` : "";
+  let body;
+  if (stage === "intro") {
+    body = `<section class="panel"><h2>おくる ことばを きめよう</h2>
+      <p>「ねこ」や「ありがとう」のような 1〜6もじの ことば。おくる人だけが 入力してね。</p>
+      <form id="letter-form"><label for="letter-secret">おくる ことば</label>
+        <div class="form-line"><input id="letter-secret" name="secret" maxlength="12" autocomplete="off" spellcheck="false">
+        <button class="btn primary" type="submit">点字を うつ</button></div></form>${notice}</section>`;
+  } else if (stage === "write") {
+    const target = secret[written.length];
+    body = `<section class="panel"><h2>6つの 点で 手紙を つくろう</h2>
+      <p>おくる ことばは「${escapeText(secret)}」。</p>
+      <div class="reply-strip">${written.map(points => `<div>${braille(points, "mini")}</div>`).join("")}</div>
+      ${target ? `<p id="letter-target">いま うつ もじは「<strong>${target}</strong>」</p>
+        <div class="entry-grid" role="group" aria-labelledby="letter-target">${rows.map(point =>
+          button(point, "letter-point", point, draft.includes(point) ? "point raised" : "point",
+            `aria-label="${point}の点" aria-pressed="${draft.includes(point)}"`)).join("")}</div>
+        <details class="ref-help"><summary>この もじの かたち</summary>${lessonCards(target)}</details>`
+      : "<p>手紙を とじて、よむ人に 端末を わたそう。</p>"}
+      ${notice}
+      <div class="controls">${target ? button("1マス けってい", "letter-commit", "", "primary") : button("手紙を とじる", "letter-pass", "", "primary")}
+      ${button("1マス もどす", "letter-back", "", "paper", written.length ? "" : "disabled")}</div></section>`;
+  } else if (stage === "pass") {
+    body = `<section class="panel"><h2>よむ人に かわってね</h2><p>ことばを かくしたよ。端末を うけとったら 手紙を ひらこう。</p>
+      <div class="controls">${button("手紙を ひらく", "letter-open", "", "primary")}</div></section>`;
+  } else if (stage === "read") {
+    body = `<section class="panel"><h2>手紙の 点字を よもう</h2>
+      <div class="word-cells">${written.map(points => braille(points, "large")).join("")}</div>
+      <form id="letter-answer-form"><label for="letter-reading">よんだ ことば</label>
+        <div class="form-line"><input id="letter-reading" name="reading" autocomplete="off" spellcheck="false">
+        <button class="btn primary" type="submit">こたえあわせ</button></div></form>${notice}
+      ${button("こたえを みる", "letter-reveal", "", "quiet")}</section>`;
+  } else {
+    body = `<section class="panel"><h2>${stage === "solved" ? "手紙が よめたね！" : "手紙の こたえ"}</h2><p>ことばは「<strong>${escapeText(secret)}</strong>」でした。</p>
+      ${lessonCards(secret)}<div class="controls">${button("つぎの 手紙を つくる", "letter-reset", "", "primary")}</div></section>`;
+  }
+  return activityShell("点字の 手紙メーカー", body);
+}
+
+function checkLetter(value) {
+  if (normalizeKana(value) === letter.secret) {
+    letter.stage = "solved";
+    render(".panel h2");
+    say("手紙が よめたね！");
+    return;
+  }
+  letter.feedback = "てんの ある ばしょと もじの じゅんばんを、もういちど たしかめよう。";
+  render("#letter-reading", true);
+  say(letter.feedback);
+}
+
+function commitLetter() {
+  const points = KANA_POINTS[letter.secret[letter.written.length]];
+  if (dotsText(letter.draft) !== dotsText(points)) {
+    letter.feedback = "この もじの 点を もういちど たしかめよう。";
+    render('[data-action="letter-commit"]', true);
+    say(letter.feedback);
+    return;
+  }
+  letter.written.push(letter.draft);
+  letter.draft = [];
+  letter.feedback = "";
+  render('[data-action="letter-point"], [data-action="letter-pass"]', true);
+}
+
+function huntPage() {
+  let body = `<section class="map-panel"><h2>地図で 点字を さがそう</h2>
+    <p>しるしの ある ばしょを しらべてね。はっけん ${save.found.length} / ${Object.keys(FIND_SPOTS).length}</p>
+    ${districtTabs("hunt-district", huntArea)}${mapMarkup("hunt", huntArea)}
+    <div class="place-list" role="group" aria-label="さがす ばしょ">${Object.keys(FIND_SPOTS)
+      .filter(id => placeOpen(PLACES[id]) && districtOf(PLACES[id]) === huntArea)
+      .map(id => button(PLACES[id].name + (save.found.includes(id) ? " ✓" : ""), "spot", id, "paper")).join("")}</div>
+    ${finished(CHAPTER_ONE) ? "" : "<p>第1章を クリアすると、えきまえ通りも さがせるよ。</p>"}</section>`;
+  if (huntSpot) {
+    const spot = FIND_SPOTS[huntSpot];
+    const found = save.found.includes(huntSpot);
+    body = `<section class="panel"><h2>${PLACES[huntSpot].name}の 点字</h2><p>${spot.note}</p>
+      <div class="word-cells">${word(spot.word).map(unit => readingCells(unit, "large")).join("")}</div>
+      ${found ? `<p class="notice">「${spot.word}」を はっけん！</p>` : `<div class="controls">${spot.options.map(option =>
+        button(option, "spot-answer", option, "paper")).join("")}</div>`}
+      ${huntFeedback ? `<p class="notice">${huntFeedback}</p>` : ""}
+      <div class="controls">${button("地図へ もどる", "hunt-map", "", "primary")}</div></section>`;
+  }
+  return activityShell("まちの 点字さがし", body);
+}
+
+const activityActions = {
+  district: value => { district = value; placeNote = ""; render('[data-action="district"][aria-pressed="true"]', true); },
+  "room-pick": value => {
+    if (value === mission().room) {
+      setStage("visit");
+    } else {
+      save.run.roomFeedback = "ちがう とびらだったよ。数符の つぎの マスを たしかめよう。";
+      persist();
+      render(`[data-action="room-pick"][data-value="${value}"]`, true);
+      say(save.run.roomFeedback);
+    }
+  },
+  daily: openDaily,
+  "daily-map": () => { save.daily.stage = "map"; persist(); render(".choice-map h2"); },
+  "daily-pick": chooseDailyPlace,
+  maker: () => show("maker"),
+  "letter-point": (value, control) => togglePoint(control, Number(value), letter.draft),
+  "letter-commit": commitLetter,
+  "letter-back": () => { letter.draft = letter.written.pop(); letter.feedback = ""; render('[data-action="letter-point"]', true); },
+  "letter-pass": () => { letter.stage = "pass"; render(".panel h2"); },
+  "letter-open": () => { letter.stage = "read"; render(".panel h2"); },
+  "letter-reveal": () => { letter.stage = "revealed"; render(".panel h2"); },
+  "letter-reset": () => { letter = { stage: "intro", secret: "", draft: [], written: [], feedback: "" }; render("#letter-secret"); },
+  hunt: () => { huntSpot = ""; huntFeedback = ""; show("hunt"); },
+  "hunt-district": value => { huntArea = value; render('[data-action="hunt-district"][aria-pressed="true"]', true); },
+  "hunt-map": () => { huntSpot = ""; huntFeedback = ""; render(".map-panel h2"); },
+  spot: id => { huntSpot = id; huntFeedback = ""; render(".panel h2"); },
+  "spot-answer": value => {
+    if (value === FIND_SPOTS[huntSpot].word) {
+      save.found.push(huntSpot);
+      huntFeedback = "";
+      persist();
+      render('[data-action="hunt-map"]', true);
+      say(save.found.length === Object.keys(FIND_SPOTS).length ? "ぜんぶの 点字を はっけん！" : "点字を はっけん！");
+    } else {
+      huntFeedback = "てんの ばしょを もう いちど みてみよう。";
+      render(`[data-action="spot-answer"][data-value="${value}"]`, true);
+      say(huntFeedback);
+    }
+  }
+};

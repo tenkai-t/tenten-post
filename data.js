@@ -30,9 +30,18 @@ const PLACES = {
   woods: { name: "もり", icon: "🌳", art: "woods", x: 91, y: 20, north: true }
 };
 
+// 二マスで表す濁音・半濁音。数字は数符を先頭に置く。
+const EXTRA_KANA = { ぱ: [[6], KANA_POINTS.は], ぶ: [[5], KANA_POINTS.ふ],
+  ば: [[5], KANA_POINTS.は], ぎ: [[5], KANA_POINTS.き], び: [[5], KANA_POINTS.ひ] };
+const NUMBER_SIGN = [3, 4, 5, 6];
+const NUMBER_POINTS = { 1: [1], 2: [1, 2], 3: [1, 4] };
+
 // reading と cells を分ければ、後の章で複数マスの文字や表記符号にも対応できる。
 function word(reading) {
-  return [...reading].map(kana => ({ kana, points: KANA_POINTS[kana] }));
+  return [...reading].map(kana => {
+    const cells = EXTRA_KANA[kana] || [KANA_POINTS[kana]];
+    return { kana, points: cells.at(-1), cells };
+  });
 }
 
 const MISSIONS = [
@@ -68,3 +77,56 @@ const MISSIONS = [
     replyNote: "「またね」と うって へんじを だそう。",
     memory: "もりの ゆうびんきょく しるし", icon: "🍂" }
 ];
+
+Object.assign(PLACES, {
+  bakery: { name: "ぱんや", icon: "🥖", art: "house yellow", x: 27, y: 48, district: "station" },
+  station: { name: "えき", icon: "🚉", art: "house red", x: 67, y: 26, district: "station" },
+  flats: { name: "いえ", label: "いえ（アパート）", icon: "🏘️", art: "house pink", x: 73, y: 67, district: "station" },
+  market: { name: "いちば", icon: "🧺", art: "market", x: 47, y: 75, district: "station" }
+});
+
+const CHAPTER_ONE = MISSIONS.slice(1);
+const STATION_MISSIONS = [
+  { id: "bakery", chapter: 2, title: "ぱんやへの てがみ", place: "bakery", address: word("ぱんや"),
+    lesson: "はぱんや", tip: "「ぱ」は ふたマス。6の てんだけの マスを、「は」の まえに おくよ。",
+    person: "ぱんやの こむぎさん", message: "ありがとう。こんど、やきたての ぱんを たべに きてね！",
+    memory: "ぱんやの かんばん", icon: "🥖" },
+  { id: "station", chapter: 2, title: "えきの わすれもの", place: "station", address: word("えき"), cargo: word("ぶくろ"),
+    choices: ["かさ", "ぶくろ", "ほん"], lesson: "ふぶえきくろ",
+    tip: "「ぶ」は ふたマス。5の てんだけの マスを、「ふ」の まえに おくよ。",
+    person: "えきの しおりさん", message: "あっ、さがしていた ぶくろだ！ これで おきゃくさんに かえせるよ。",
+    memory: "えきの きっぷ", icon: "🚉" },
+  { id: "room-2", chapter: 2, title: "アパートの とびら", place: "flats", address: word("いえ"), room: "2",
+    lesson: "いえ", tip: "ばんごうの まえには、「ここから すうじ」の しるし（数符）が つくよ。",
+    person: "2ごうしつの ゆきさん", message: "この てがみを まっていたよ。とびらまで きてくれて ありがとう。",
+    memory: "あおい とびら", icon: "🔑" },
+  { id: "room-3", chapter: 2, title: "となりの とびらへ", place: "flats", address: word("いえ"), room: "3",
+    lesson: "いえ", tip: "数符の あとの てんを くらべて、1・2・3を よみわけよう。",
+    person: "3ごうしつの まどかさん", message: "これで あしたの あさいちの したくが できるよ！",
+    memory: "あさいちの おしらせ", icon: "📮" }
+];
+
+const MARKET_MISSIONS = [
+  { id: "market-flour", title: "あさいち① こむぎこを とどける", place: "bakery", address: word("ぱんや"), cargo: word("こむぎこ"),
+    choices: ["こむぎこ", "たね", "かさ"], lesson: "こむきぎ", tip: "「ぎ」は、5の てんだけの マスと「き」の ふたマスだよ。",
+    person: "ぱんやの こむぎさん", message: "こむぎこが とどいたよ！ ぱんを やいて、あさいちへ はこぼう。",
+    memory: "こむぎこの ふくろ", icon: "🌾" },
+  { id: "market-bread", title: "あさいち② やきたてを はこぶ", place: "market", address: word("いちば"), cargo: word("ぱん"),
+    choices: ["ぱん", "はな", "たね"], lesson: "いちはばぱん", tip: "「ば」は 5の てんを、「ぱ」は 6の てんを、「は」の まえに おくよ。",
+    person: "あさいちの まどかさん", message: "いい におい！ この ぱんで、あさいちが はじめられるね。",
+    memory: "やきたての ぱん", icon: "🍞" },
+  { id: "market-note", title: "あさいち③ おれいの てがみ", place: "bakery", address: word("ぱんや"), reply: word("またね"),
+    lesson: "ぱんやまたね", tip: "あさいちからの おれいを とどけて、また あえるように へんじを だそう。",
+    person: "ぱんやの こむぎさん", message: "みんなが よろこんで くれて よかった。つぎの あさいちでも あおうね！",
+    replyNote: "「またね」と うって ポストに いれよう。",
+    memory: "あさいちの おもいで", icon: "🧺" }
+];
+
+MISSIONS.push(...STATION_MISSIONS, ...MARKET_MISSIONS);
+
+const FIND_SPOTS = {
+  post: { word: "ゆうびん", options: ["ゆうびん", "こむぎこ", "はなや"], note: "ゆうびんきょくの ポストに ついていたよ。" },
+  pond: { word: "いけ", options: ["にわ", "いけ", "もり"], note: "いけの いりぐちの あんないだよ。" },
+  flowers: { word: "はな", options: ["はな", "たね", "くさ"], note: "はなやの みせさきに あったよ。" },
+  station: { word: "えき", options: ["いえ", "えき", "いす"], note: "えきの いりぐちに ついていたよ。" }
+};
