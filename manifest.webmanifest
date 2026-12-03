@@ -1,0 +1,1 @@
+{"background_color":"#c6412c","description":"点字を読んで、手紙を届けよう。小学生向けの街探索ゲーム。","display":"standalone","icons":[{"sizes":"192x192","src":"icon-192.png","type":"image/png"},{"sizes":"512x512","src":"icon-512.png","type":"image/png"}],"name":"てんてん郵便局","short_name":"てんてん郵便局","start_url":"./index.html","theme_color":"#f7f4ea"}
